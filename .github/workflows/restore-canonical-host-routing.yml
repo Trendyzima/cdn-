@@ -918,47 +918,9 @@ jobs:
           }
           echo "Restored and verified www.testagram.site on its previous Flutter Pages association. The apex and API/media routes were not changed."
 
-      - name: Restore the exact legacy API route if canonical hostname verification fails
-        if: failure() && steps.preflight.outputs.legacy_api_route_id != '' && steps.detach_legacy_api_route.outcome != 'skipped' && steps.verify_gateway.outcome != 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          API=https://api.cloudflare.com/client/v4
-          zone_id="${{ steps.preflight.outputs.zone_id }}"
-          pattern="api.testagram.site/*"
-          routes="$(curl --retry 2 --retry-all-errors -fsS "$API/zones/$zone_id/workers/routes?per_page=100&page=1" -H "Authorization: Bearer $CF_API_TOKEN")"
-          jq -e '.success == true and ((.result_info.total_pages // 1) <= 1)' <<<"$routes" >/dev/null || {
-            echo "::error::Cannot enumerate Worker routes for API rollback."
-            exit 1
-          }
-          existing="$(jq -c --arg pattern "$pattern" '[.result[]? | select(.pattern==$pattern)]' <<<"$routes")"
-          count="$(jq 'length' <<<"$existing")"
-          [[ "$count" -le 1 ]] || {
-            echo "::error::Multiple API routes exist during rollback; refusing ambiguous mutation."
-            jq -c '.' <<<"$existing"
-            exit 1
-          }
-          if [[ "$count" == "1" ]]; then
-            jq -e '.[0].script == "testagram-api-edge"' <<<"$existing" >/dev/null || {
-              echo "::error::An unexpected Worker owns the API route during rollback; refusing to replace it."
-              jq -c '.' <<<"$existing"
-              exit 1
-            }
-            echo "The exact legacy API route is already restored."
-            exit 0
-          fi
-          restored="$(curl --retry 2 --retry-all-errors --retry-delay 2 -fsS -X POST "$API/zones/$zone_id/workers/routes" -H "Authorization: Bearer $CF_API_TOKEN" -H "Content-Type: application/json" -d '{"pattern":"api.testagram.site/*","script":"testagram-api-edge"}')"
-          jq -e '.success == true and .result.pattern == "api.testagram.site/*" and .result.script == "testagram-api-edge"' <<<"$restored" >/dev/null || {
-            echo "::error::Could not restore the exact pre-cutover API route."
-            jq -c '{errors,messages,result}' <<<"$restored"
-            exit 1
-          }
-          verified="$(curl --retry 2 --retry-all-errors -fsS "$API/zones/$zone_id/workers/routes?per_page=100&page=1" -H "Authorization: Bearer $CF_API_TOKEN")"
-          jq -e '.success == true and ([.result[]? | select(.pattern=="api.testagram.site/*" and .script=="testagram-api-edge")] | length == 1)' <<<"$verified" >/dev/null || {
-            echo "::error::API route rollback was accepted but could not be verified."
-            exit 1
-          }
-          echo "Restored and verified the exact legacy API route to testagram-api-edge after failed canonical hostname verification."
+      # Once the canonical API custom domain is attached, never restore the old
+      # testagram-api-edge route. The failure-recovery step below keeps the API
+      # hostname on testagram-cdn rather than reviving a stale API handler.
 
       - name: Restore the exact legacy WebFinger route if apex verification fails
         if: failure() && steps.preflight.outputs.legacy_webfinger_route_id != '' && steps.verify_gateway.outcome != 'success'
