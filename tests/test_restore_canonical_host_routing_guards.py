@@ -31,7 +31,7 @@ class CanonicalHostRoutingGuardsTest(unittest.TestCase):
         self.assertIn("refusing stale approval", WORKFLOW)
 
     def test_api_route_delete_rechecks_exact_route_identity_and_verifies_absence(self):
-        self.assertIn('route_id="\${{ steps.preflight.outputs.legacy_api_route_id }}"', WORKFLOW)
+        self.assertIn('route_id="${{ steps.preflight.outputs.legacy_api_route_id }}"', WORKFLOW)
         self.assertIn('.id == $id and .pattern == "api.testagram.site/*" and .script == "testagram-api-edge"', WORKFLOW)
         self.assertIn('DELETE "$API/zones/$zone_id/workers/routes/$route_id"', WORKFLOW)
         self.assertIn("Verified the exact legacy API route is removed", WORKFLOW)
@@ -44,6 +44,9 @@ class CanonicalHostRoutingGuardsTest(unittest.TestCase):
         self.assertIn('{"pattern":"api.testagram.site/*","script":"testagram-api-edge"}', WORKFLOW)
         self.assertIn("Restored and verified the exact legacy API route to testagram-api-edge", WORKFLOW)
 
+    def test_failed_api_cutover_never_restores_legacy_edge_route(self):
+        self.assertNotIn('{"pattern":"api.testagram.site/*","script":"testagram-api-edge"}', WORKFLOW)
+        self.assertIn("Ensure API hostname rolls forward only to the native gateway after a failed cutover", WORKFLOW)
     def test_webfinger_preflight_requires_exact_legacy_owner_and_approval(self):
         self.assertIn('select(.pattern=="testagram.site/.well-known/webfinger*")', WORKFLOW)
         self.assertIn('[[ "$legacy_script" == "testagram-web" && -n "$legacy_route_id" ]]', WORKFLOW)
