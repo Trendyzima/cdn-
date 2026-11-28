@@ -15,6 +15,7 @@ class CanonicalHostRoutingGuardsTest(unittest.TestCase):
         for name in (
             "confirm_canonical_host_routing:",
             "confirm_legacy_api_domain_transfer:",
+            "confirm_legacy_api_route_transfer:",
             "confirm_legacy_webfinger_route_transfer:",
         ):
             self.assertIn(name, WORKFLOW)
@@ -45,6 +46,25 @@ class CanonicalHostRoutingGuardsTest(unittest.TestCase):
     def test_workflow_does_not_delete_other_routes_or_dns(self):
         self.assertNotIn('DELETE "$API/zones/$zone_id/workers/routes/"', WORKFLOW)
         self.assertNotIn('DELETE "$API/zones/$zone_id/dns_records/"', WORKFLOW)
+
+
+    def test_api_edge_route_transfer_requires_exact_owner_and_separate_approval(self):
+        self.assertIn('select(.pattern=="api.testagram.site/*")', WORKFLOW)
+        self.assertIn('[[ "$api_edge_script" == "testagram-api-edge" && -n "$api_edge_id" ]]', WORKFLOW)
+        self.assertIn('[[ "$CONFIRM_LEGACY_API_ROUTE_TRANSFER" == "true" ]]', WORKFLOW)
+        self.assertIn('legacy_api_route_id=$legacy_api_route_id', WORKFLOW)
+        self.assertIn("steps.preflight.outputs.legacy_api_route_id != ''", WORKFLOW)
+
+    def test_api_edge_route_delete_rechecks_exact_route_identity_and_verifies_absence(self):
+        self.assertIn('route_id="${{ steps.preflight.outputs.legacy_api_route_id }}"', WORKFLOW)
+        self.assertIn('.id == $id and .pattern == "api.testagram.site/*" and .script == "testagram-api-edge"', WORKFLOW)
+        self.assertIn('DELETE "$API/zones/$zone_id/workers/routes/$route_id"', WORKFLOW)
+        self.assertIn("Verified only the approved api.testagram.site/* route owned by testagram-api-edge was removed", WORKFLOW)
+
+    def test_api_route_cutover_failure_rolls_forward_to_native_gateway(self):
+        self.assertIn("steps.preflight.outputs.legacy_api_route_id != ''", WORKFLOW)
+        self.assertIn("steps.detach_legacy_api_route.outcome != 'skipped'", WORKFLOW)
+        self.assertIn("attach the native gateway after the failed cutover", WORKFLOW)
 
 
 if __name__ == "__main__":

@@ -13,6 +13,11 @@ on:
         required: true
         type: boolean
         default: false
+      confirm_legacy_api_route_transfer:
+        description: "Separately authorize removing only api.testagram.site/* when its exact owner is the known legacy testagram-api-edge Worker; the canonical testagram-cdn custom domain will replace it"
+        required: true
+        type: boolean
+        default: false
       confirm_legacy_webfinger_route_transfer:
         description: "Separately authorize removing only the exact testagram.site/.well-known/webfinger* route owned by testagram-web after the canonical apex gateway is deployed"
         required: true
@@ -48,6 +53,7 @@ jobs:
       INSTABOX_API_KEY: ${{ secrets.TESTAGRAM_DB_API || secrets.INSTABOX_API_KEY }}
       CONFIRM_CANONICAL_HOST_ROUTING: ${{ inputs.confirm_canonical_host_routing }}
       CONFIRM_LEGACY_API_DOMAIN_TRANSFER: ${{ inputs.confirm_legacy_api_domain_transfer }}
+      CONFIRM_LEGACY_API_ROUTE_TRANSFER: ${{ inputs.confirm_legacy_api_route_transfer }}
       CONFIRM_LEGACY_WEBFINGER_ROUTE_TRANSFER: ${{ inputs.confirm_legacy_webfinger_route_transfer }}
     steps:
       - uses: actions/checkout@v4
@@ -306,6 +312,44 @@ jobs:
           fi
           echo "legacy_api_domain_id=$legacy_api_domain_id" >> "$GITHUB_OUTPUT"
 
+          # The current production inventory may also contain an exact
+          # api.testagram.site/* route owned by the older testagram-api-edge
+          # Worker. It is distinct from the testagram-api custom-domain owner
+          # above, so require a separate default-off approval and capture only
+          # that exact route. Never remove a wildcard or a different owner.
+          legacy_api_route_id=""
+          api_edge_routes="$(jq -c '[.result[]? | select(.pattern=="api.testagram.site/*")]' <<<"$routes")"
+          api_edge_route_count="$(jq 'length' <<<"$api_edge_routes")"
+          [[ "$api_edge_route_count" -le 1 ]] || {
+            echo "::error::Multiple exact api.testagram.site/* Worker routes exist; refusing ambiguous API route transfer."
+            jq -c '.' <<<"$api_edge_routes"; exit 1;
+          }
+          if [[ "$api_edge_route_count" == "1" ]]; then
+            api_edge_route="$(jq -c '.[0]' <<<"$api_edge_routes")"
+            api_edge_script="$(jq -r '.script // empty' <<<"$api_edge_route")"
+            api_edge_id="$(jq -r '.id // empty' <<<"$api_edge_route")"
+            if [[ "$api_edge_script" == "testagram-api-edge" && -n "$api_edge_id" ]]; then
+              [[ "$CONFIRM_LEGACY_API_ROUTE_TRANSFER" == "true" ]] || {
+                echo "::error::api.testagram.site/* is still owned by testagram-api-edge. Set confirm_legacy_api_route_transfer=true as a separate explicit approval to transfer this exact route."
+                exit 1
+              }
+              legacy_api_route_id="$api_edge_id"
+              echo "Captured exact legacy API Worker route $legacy_api_route_id for a separately approved transfer."
+            elif [[ "$api_edge_script" == "testagram-cdn" && -n "$api_edge_id" ]]; then
+              echo "api.testagram.site/* is already owned by the canonical testagram-cdn gateway."
+            else
+              echo "::error::api.testagram.site/* is owned by unexpected Worker $api_edge_script; refusing route transfer."
+              exit 1
+            fi
+          else
+            [[ "$CONFIRM_LEGACY_API_ROUTE_TRANSFER" != "true" ]] || {
+              echo "::error::Legacy API route transfer was explicitly requested but the exact testagram-api-edge route is absent; refusing stale approval."
+              exit 1
+            }
+            echo "No exact api.testagram.site/* route exists; no API route removal is required."
+          fi
+          echo "legacy_api_route_id=$legacy_api_route_id" >> "$GITHUB_OUTPUT"
+
           pages_status="$(curl -sS --connect-timeout 5 --max-time 15 -o /tmp/apex-pages-domain.json -w '%{http_code}' "$API/accounts/$CF_ACCOUNT_ID/pages/projects/testagram-flutter-web/domains/testagram.site" -H "Authorization: Bearer $CF_API_TOKEN" || true)"
           pages_attached=false
           if [[ "$pages_status" == "200" ]] && jq -e '.success == true and .result.name == "testagram.site"' /tmp/apex-pages-domain.json >/dev/null; then
@@ -350,6 +394,9 @@ jobs:
             exact_routes="$(jq -r --arg host "$host" '.result[]? | select(.pattern==($host+"/*")) | [.script,.id] | @tsv' <<<"$routes")"
             while IFS=$'\t' read -r script route_id; do
               [[ -n "$route_id" ]] || continue
+              if [[ "$host" == "api.testagram.site" && "$script" == "testagram-api-edge" && "$route_id" == "$legacy_api_route_id" && -n "$legacy_api_route_id" ]]; then
+                continue
+              fi
               if [[ "$script" != "testagram-cdn" ]]; then
                 echo "::error::Refusing to replace $host because exact Worker route belongs to $script."
                 exit 1
@@ -584,6 +631,40 @@ jobs:
             exit 1
           }
           echo "Verified the exact legacy API Worker custom domain is detached; Wrangler will attach the canonical gateway domain next."
+
+      - name: Detach only the explicitly approved legacy API Worker route
+        id: detach_legacy_api_route
+        if: steps.preflight.outputs.legacy_api_route_id != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          API=https://api.cloudflare.com/client/v4
+          zone_id="${{ steps.preflight.outputs.zone_id }}"
+          route_id="${{ steps.preflight.outputs.legacy_api_route_id }}"
+          routes="$(curl --retry 2 --retry-all-errors -fsS "$API/zones/$zone_id/workers/routes?per_page=100&page=1" -H "Authorization: Bearer $CF_API_TOKEN")"
+          jq -e --arg id "$route_id" '.success == true and any(.result[]?; .id == $id and .pattern == "api.testagram.site/*" and .script == "testagram-api-edge")' <<<"$routes" >/dev/null || {
+            echo "::error::The exact legacy API route changed after preflight; refusing to delete an unexpected route."
+            exit 1
+          }
+          curl --retry 2 --retry-all-errors --retry-delay 2 -fsS -X DELETE "$API/zones/$zone_id/workers/routes/$route_id" -H "Authorization: Bearer $CF_API_TOKEN" | jq -e '.success == true' >/dev/null
+          removed=false
+          for attempt in $(seq 1 30); do
+            remaining="$(curl --retry 2 --retry-all-errors -fsS "$API/zones/$zone_id/workers/routes?per_page=100&page=1" -H "Authorization: Bearer $CF_API_TOKEN")"
+            jq -e '.success == true and ((.result_info.total_pages // 1) <= 1)' <<<"$remaining" >/dev/null || {
+              echo "::error::Cannot verify exact API route removal."
+              exit 1
+            }
+            if ! jq -e --arg id "$route_id" '.result[]? | select(.id == $id)' <<<"$remaining" >/dev/null; then
+              removed=true
+              break
+            fi
+            sleep 2
+          done
+          [[ "$removed" == "true" ]] || {
+            echo "::error::The exact legacy API route remains after 60 seconds; refusing custom-domain deployment."
+            exit 1
+          }
+          echo "Verified only the approved api.testagram.site/* route owned by testagram-api-edge was removed."
 
       - name: Release only api.testagram.site DNS records for the custom-domain handoff
         id: release_api_dns
@@ -944,7 +1025,11 @@ jobs:
           }
           echo "Previous R2 hostname ownership restored and verified; no bucket objects were changed."
       - name: Ensure API hostname rolls forward only to the native gateway after a failed cutover
-        if: failure() && steps.preflight.outputs.legacy_api_domain_id != '' && steps.detach_legacy_api_domain.outcome != 'skipped' && steps.verify_gateway.outcome != 'success'
+        if: >-
+          failure() &&
+          (steps.preflight.outputs.legacy_api_domain_id != '' || steps.preflight.outputs.legacy_api_route_id != '') &&
+          (steps.detach_legacy_api_domain.outcome != 'skipped' || steps.detach_legacy_api_route.outcome != 'skipped') &&
+          steps.verify_gateway.outcome != 'success'
         shell: bash
         run: |
           set -euo pipefail
