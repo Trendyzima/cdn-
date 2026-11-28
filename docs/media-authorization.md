@@ -94,3 +94,7 @@ Origin redirects are not followed, preventing that credential and a viewer
 assertion from being forwarded to a redirect target. Keep origin URLs private,
 use TLS for public-network origin hops, and do not put credentials in URL
 user-info, query strings or paths.
+
+## Identity independence of account access
+
+CDN is a byte-delivery organ, not an account, identity-verification or session authority. It must not request, inspect, cache, infer or require government ID, identity-evidence objects, identity-review status or identity-approval state to serve ordinary authorized media. Backend-issued viewer/media authorization remains the only product-access decision. Private identity-evidence objects are never CDN media and must not be exposed through public, signed-media or cache-fallback paths. A disabled/unavailable identity-evidence service must not affect ordinary account signup, email verification, login, session refresh or delivery of otherwise authorized media.
