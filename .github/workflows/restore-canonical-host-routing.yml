@@ -1,10 +1,10 @@
-name: Restore canonical Testagram API, Go CDN, web and apex federation routing
+name: Restore canonical Testagram API, Go CDN and web routing (apex Federation G3-gated)
 
 on:
   workflow_dispatch:
     inputs:
       confirm_canonical_host_routing:
-        description: "Explicitly authorize updating the production Cloudflare Worker for API, media, www web and apex federation hostnames"
+        description: "Explicitly authorize updating the production Cloudflare Worker for API, media, www web and the G3-gated apex hostname"
         required: true
         type: boolean
         default: false
@@ -41,7 +41,7 @@ concurrency:
 
 jobs:
   reconcile:
-    name: Deploy canonical API, media and apex federation gateway
+    name: Deploy canonical API, media and apex gateway with Federation fail-closed
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -169,52 +169,26 @@ jobs:
             exit 1
           fi
 
-          # A 404 from an invalid hostname is not proof that WebFinger reached
-          # Federation. Require the canonical NodeInfo document and a real
-          # Backend-resolved account/actor before any hostname cutover.
-          nodeinfo_discovery_status="$(curl -sS --connect-timeout 5 --max-time 20 -H 'Accept: application/json' -D "$tmp/nodeinfo-discovery.headers" -o "$tmp/nodeinfo-discovery.json" -w '%{http_code}' "$APEX_ORIGIN/.well-known/nodeinfo" || true)"
-          nodeinfo_discovery_type="$(awk 'BEGIN{IGNORECASE=1} /^content-type:/{sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print}' "$tmp/nodeinfo-discovery.headers" | tail -n1)"
-          if [[ "$nodeinfo_discovery_status" != "200" || "$nodeinfo_discovery_type" != *"application/json"* ]] ||
-             ! jq -e '.links | any(.rel == "http://nodeinfo.diaspora.software/ns/schema/2.1" and .href == "https://testagram.site/nodeinfo/2.1")' "$tmp/nodeinfo-discovery.json" >/dev/null 2>&1; then
-            echo "::error::APEX_ORIGIN NodeInfo discovery is not the canonical Testagram JSON endpoint (HTTP $nodeinfo_discovery_status)."
-            cat "$tmp/nodeinfo-discovery.json" 2>/dev/null || true
-            exit 1
-          fi
-          nodeinfo_status="$(curl -sS --connect-timeout 5 --max-time 20 -H 'Accept: application/json' -D "$tmp/nodeinfo.headers" -o "$tmp/nodeinfo.json" -w '%{http_code}' "$APEX_ORIGIN/nodeinfo/2.1" || true)"
-          nodeinfo_type="$(awk 'BEGIN{IGNORECASE=1} /^content-type:/{sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print}' "$tmp/nodeinfo.headers" | tail -n1)"
-          if [[ "$nodeinfo_status" != "200" || "$nodeinfo_type" != *"application/json"* ]] ||
-             ! jq -e '.version == "2.1" and .software.name == "testagram" and (.protocols | index("activitypub") != null)' "$tmp/nodeinfo.json" >/dev/null 2>&1; then
-            echo "::error::APEX_ORIGIN NodeInfo 2.1 document is not a valid Testagram ActivityPub document (HTTP $nodeinfo_status)."
-            cat "$tmp/nodeinfo.json" 2>/dev/null || true
-            exit 1
-          fi
+          # Federation remains fail-closed until its independent G3 protocol
+          # acceptance is complete. Do not demand live NodeInfo/WebFinger/Actor
+          # documents during an API/media/web routing release. Instead prove
+          # that the selected Caddy origin returns its deliberate, exact 503
+          # response on all public discovery/actor paths.
+          federation_disabled_body="Federation is disabled until locked G3 protocol acceptance passes."
+          assert_federation_disabled() {
+            local label="$1" url="$2" accept="$3" body="$4" status
+            status="$(curl -sS --connect-timeout 5 --max-time 20 -H "Accept: $accept" -o "$body" -w '%{http_code}' "$url" || true)"
+            if [[ "$status" != "503" ]] || ! grep -Fqx "$federation_disabled_body" "$body"; then
+              echo "::error::$label must remain explicitly disabled until G3 acceptance (expected exact 503 response, got HTTP $status)."
+              cat "$body" 2>/dev/null || true
+              exit 1
+            fi
+          }
+          assert_federation_disabled "NodeInfo discovery" "$APEX_ORIGIN/.well-known/nodeinfo" "application/json" "$tmp/nodeinfo-disabled.txt"
+          assert_federation_disabled "WebFinger discovery" "$APEX_ORIGIN/.well-known/webfinger?resource=acct:crissbeat@testagram.site" "application/jrd+json" "$tmp/webfinger-disabled.txt"
+          assert_federation_disabled "ActivityPub actor" "$APEX_ORIGIN/users/crissbeat" "application/activity+json" "$tmp/actor-disabled.txt"
+          echo "Apex Caddy identity and www redirect are healthy; NodeInfo, WebFinger and actor routes are confirmed fail-closed pending independent G3 protocol acceptance."
 
-          webfinger_status="$(curl -sS --connect-timeout 5 --max-time 20 -H 'Accept: application/jrd+json' -D "$tmp/webfinger.headers" -o "$tmp/webfinger.json" -w '%{http_code}' "$APEX_ORIGIN/.well-known/webfinger?resource=acct:crissbeat@testagram.site" || true)"
-          webfinger_type="$(awk 'BEGIN{IGNORECASE=1} /^content-type:/{sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print}' "$tmp/webfinger.headers" | tail -n1)"
-          if [[ "$webfinger_status" != "200" || "$webfinger_type" != *"application/jrd+json"* ]] ||
-             ! jq -e '.subject == "acct:crissbeat@testagram.site" and (.links | any(.rel == "self" and .type == "application/activity+json" and .href == "https://testagram.site/users/crissbeat"))' "$tmp/webfinger.json" >/dev/null 2>&1; then
-            echo "::error::APEX_ORIGIN did not resolve the real canonical Testagram account through WebFinger (HTTP $webfinger_status)."
-            cat "$tmp/webfinger.json" 2>/dev/null || true
-            exit 1
-          fi
-          actor_url="$(jq -r '.links[] | select(.rel == "self" and .type == "application/activity+json") | .href' "$tmp/webfinger.json" | head -n1)"
-          actor_status="$(curl -sS --connect-timeout 5 --max-time 20 -H 'Accept: application/activity+json' -D "$tmp/actor.headers" -o "$tmp/actor.json" -w '%{http_code}' "$actor_url" || true)"
-          actor_type="$(awk 'BEGIN{IGNORECASE=1} /^content-type:/{sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print}' "$tmp/actor.headers" | tail -n1)"
-          if [[ "$actor_status" != "200" || "$actor_type" != *"application/activity+json"* ]] ||
-             ! jq -e --arg actor "$actor_url" '.type == "Person" and .id == $actor and .preferredUsername == "crissbeat" and .publicKey.owner == $actor and (.publicKey.publicKeyPem | type == "string" and contains("BEGIN PUBLIC KEY"))' "$tmp/actor.json" >/dev/null 2>&1; then
-            echo "::error::APEX_ORIGIN actor document does not match the canonical WebFinger identity and public key (HTTP $actor_status)."
-            cat "$tmp/actor.json" 2>/dev/null || true
-            exit 1
-          fi
-
-          unknown_status="$(curl -sS --connect-timeout 5 --max-time 20 -H 'Accept: application/jrd+json' -D "$tmp/unknown.headers" -o "$tmp/unknown.json" -w '%{http_code}' "$APEX_ORIGIN/.well-known/webfinger?resource=acct:testagramprobe2026@testagram.site" || true)"
-          unknown_type="$(awk 'BEGIN{IGNORECASE=1} /^content-type:/{sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print}' "$tmp/unknown.headers" | tail -n1)"
-          if [[ "$unknown_status" != "404" || "$unknown_type" != *"application/json"* ]] ||
-             ! jq -e '.error == "account_not_found"' "$tmp/unknown.json" >/dev/null 2>&1; then
-            echo "::error::APEX_ORIGIN unknown-account negative control did not return structured Federation account_not_found (HTTP $unknown_status)."
-            cat "$tmp/unknown.json" 2>/dev/null || true
-            exit 1
-          fi
           www_health="$(curl -sS --connect-timeout 5 --max-time 20 -H 'X-Forwarded-Host: www.testagram.site' -o "$tmp/www-health.json" -w '%{http_code}' "$APEX_ORIGIN/healthz" || true)"
           www_root="$(curl -sS --connect-timeout 5 --max-time 20 -H 'X-Forwarded-Host: www.testagram.site' -o "$tmp/www-root.html" -w '%{http_code}' "$APEX_ORIGIN/" || true)"
           if [[ "$www_health" != "200" ]] || ! jq -e '.ok == true and .service == "testagram-web"' "$tmp/www-health.json" >/dev/null ||
@@ -809,43 +783,24 @@ jobs:
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
           check_public_federation() {
-            local dir="$1" resource actor_url status content_type
-            status="$(curl -sS --connect-timeout 5 --max-time 15 -H 'Accept: application/json' -D "$dir/nodeinfo-discovery.headers" -o "$dir/nodeinfo-discovery.json" -w '%{http_code}' "https://testagram.site/.well-known/nodeinfo?release_probe=$GITHUB_RUN_ID" || true)"
-            content_type="$(awk 'BEGIN{IGNORECASE=1} /^content-type:/{sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print}' "$dir/nodeinfo-discovery.headers" | tail -n1 | tr '[:upper:]' '[:lower:]')"
-            if [[ "$status" != "200" || "$content_type" != application/json* ]] || ! jq -e '.links | any(.rel == "http://nodeinfo.diaspora.software/ns/schema/2.1" and .href == "https://testagram.site/nodeinfo/2.1")' "$dir/nodeinfo-discovery.json" >/dev/null 2>&1; then
-              echo "::warning::Public apex NodeInfo discovery is not valid yet (HTTP $status; $content_type)."
+            local dir="$1" expected="Federation is disabled until locked G3 protocol acceptance passes."
+            local status
+            status="$(curl -sS --connect-timeout 5 --max-time 15 -H 'Accept: application/json' -o "$dir/public-nodeinfo-disabled.txt" -w '%{http_code}' "https://testagram.site/.well-known/nodeinfo?release_probe=$GITHUB_RUN_ID" || true)"
+            if [[ "$status" != "503" ]] || ! grep -Fqx "$expected" "$dir/public-nodeinfo-disabled.txt"; then
+              echo "::warning::Public apex NodeInfo did not preserve the expected G3 fail-closed response (HTTP $status)."
               return 1
             fi
-
-            status="$(curl -sS --connect-timeout 5 --max-time 15 -H 'Accept: application/json' -D "$dir/nodeinfo.headers" -o "$dir/nodeinfo.json" -w '%{http_code}' "https://testagram.site/nodeinfo/2.1?release_probe=$GITHUB_RUN_ID" || true)"
-            content_type="$(awk 'BEGIN{IGNORECASE=1} /^content-type:/{sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print}' "$dir/nodeinfo.headers" | tail -n1 | tr '[:upper:]' '[:lower:]')"
-            if [[ "$status" != "200" || "$content_type" != application/json* ]] || ! jq -e '.version == "2.1" and .software.name == "testagram" and (.protocols | index("activitypub") != null)' "$dir/nodeinfo.json" >/dev/null 2>&1; then
-              echo "::warning::Public apex NodeInfo 2.1 document is not valid yet (HTTP $status; $content_type)."
+            status="$(curl -sS --connect-timeout 5 --max-time 15 -H 'Accept: application/jrd+json' --get --data-urlencode 'resource=acct:crissbeat@testagram.site' -o "$dir/public-webfinger-disabled.txt" -w '%{http_code}' "https://testagram.site/.well-known/webfinger" || true)"
+            if [[ "$status" != "503" ]] || ! grep -Fqx "$expected" "$dir/public-webfinger-disabled.txt"; then
+              echo "::warning::Public apex WebFinger did not preserve the expected G3 fail-closed response (HTTP $status)."
               return 1
             fi
-
-            resource="acct:crissbeat@testagram.site"
-            status="$(curl -sS --connect-timeout 5 --max-time 15 -H 'Accept: application/jrd+json' --get --data-urlencode "resource=$resource" -D "$dir/webfinger.headers" -o "$dir/webfinger.json" -w '%{http_code}' "https://testagram.site/.well-known/webfinger" || true)"
-            content_type="$(awk 'BEGIN{IGNORECASE=1} /^content-type:/{sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print}' "$dir/webfinger.headers" | tail -n1 | tr '[:upper:]' '[:lower:]')"
-            if [[ "$status" != "200" || ( "$content_type" != application/jrd+json* && "$content_type" != application/json* ) ]] || ! jq -e --arg resource "$resource" '.subject == $resource and (.links | any(.rel == "self" and .type == "application/activity+json" and .href == "https://testagram.site/users/crissbeat"))' "$dir/webfinger.json" >/dev/null 2>&1; then
-              echo "::warning::The real production account has not resolved through public WebFinger yet (HTTP $status; $content_type)."
+            status="$(curl -sS --connect-timeout 5 --max-time 15 -H 'Accept: application/activity+json' -o "$dir/public-actor-disabled.txt" -w '%{http_code}' "https://testagram.site/users/crissbeat?release_probe=$GITHUB_RUN_ID" || true)"
+            if [[ "$status" != "503" ]] || ! grep -Fqx "$expected" "$dir/public-actor-disabled.txt"; then
+              echo "::warning::Public apex actor route did not preserve the expected G3 fail-closed response (HTTP $status)."
               return 1
             fi
-
-            actor_url="$(jq -r '.links[] | select(.rel == "self" and .type == "application/activity+json") | .href' "$dir/webfinger.json" | head -n1)"
-            status="$(curl -sS --connect-timeout 5 --max-time 15 -H 'Accept: application/activity+json' -D "$dir/actor.headers" -o "$dir/actor.json" -w '%{http_code}' "$actor_url" || true)"
-            content_type="$(awk 'BEGIN{IGNORECASE=1} /^content-type:/{sub(/^[^:]*:[[:space:]]*/, ""); sub(/\r$/, ""); print}' "$dir/actor.headers" | tail -n1 | tr '[:upper:]' '[:lower:]')"
-            if [[ "$status" != "200" || "$content_type" != application/activity+json* ]] || ! jq -e --arg actor "$actor_url" '.type == "Person" and .id == $actor and .preferredUsername == "crissbeat" and .publicKey.owner == $actor and (.publicKey.publicKeyPem | type == "string" and contains("BEGIN PUBLIC KEY"))' "$dir/actor.json" >/dev/null 2>&1; then
-              echo "::warning::The public ActivityPub actor document is not valid yet (HTTP $status; $content_type)."
-              return 1
-            fi
-
-            resource="acct:testagramprobe2026@testagram.site"
-            status="$(curl -sS --connect-timeout 5 --max-time 15 -H 'Accept: application/jrd+json' --get --data-urlencode "resource=$resource" -o "$dir/unknown.json" -w '%{http_code}' "https://testagram.site/.well-known/webfinger" || true)"
-            if [[ "$status" != "404" ]] || ! jq -e '.error == "account_not_found"' "$dir/unknown.json" >/dev/null 2>&1; then
-              echo "::warning::The public WebFinger unknown-account negative control is not correct yet (HTTP $status)."
-              return 1
-            fi
+            echo "Public NodeInfo, WebFinger and ActivityPub actor routes are confirmed fail-closed pending G3 protocol acceptance."
             return 0
           }
           for attempt in $(seq 1 30); do
@@ -879,7 +834,7 @@ jobs:
               fi
               private_status="$(curl -sS --connect-timeout 5 --max-time 15 -o "$tmp/private" -w '%{http_code}' "https://media.testagram.site/v1/users/cdn-smoke/0123456789abcdef0123456789abcdef" || true)"
               case "$private_status" in 401|403|404) ;; *) echo "::error::Canonical CDN allowed unauthenticated private media (HTTP $private_status)."; cat "$tmp/private"; exit 1 ;; esac
-              echo "api.testagram.site, media.testagram.site, www.testagram.site and testagram.site identify their pinned services; apex redirects to the self-hosted Flutter frontend and WebFinger reaches Federation."
+              echo "api.testagram.site, media.testagram.site, www.testagram.site and testagram.site identify their pinned services; apex redirects to the self-hosted Flutter frontend and ActivityPub discovery/actor endpoints remain explicitly disabled pending G3 acceptance."
               exit 0
             fi
             sleep 10
