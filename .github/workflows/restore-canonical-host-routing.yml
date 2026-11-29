@@ -75,11 +75,11 @@ jobs:
           test -n "$INSTABOX_API_KEY" || { echo "::error::Missing INSTABOX_API_KEY repository secret for request-triggered machine recovery."; exit 1; }
           [[ "$MACHINE_ID" =~ ^m_[a-z2-7]{26}$ ]] || { echo "::error::MACHINE_ID is not a valid InstaBox machine ID."; exit 1; }
           MACHINE_SUFFIX="${MACHINE_ID#m_}"
-          API_ORIGIN="https://8080-${MACHINE_SUFFIX}.instabox.tech"
+          API_ORIGIN="https://8443-${MACHINE_SUFFIX}.instabox.tech"
           CDN_ORIGIN="https://8081-${MACHINE_SUFFIX}.instabox.tech"
           APEX_ORIGIN="https://8443-${MACHINE_SUFFIX}.instabox.tech"
           export API_ORIGIN CDN_ORIGIN APEX_ORIGIN
-          echo "Derived API, CDN and Caddy origins from the selected InstaBox machine and published port numbers."
+          echo "Derived the shared protected Caddy API/apex origin and separate Go CDN origin from the selected InstaBox machine."
           python3 - "$API_ORIGIN" "$CDN_ORIGIN" "$APEX_ORIGIN" "$MACHINE_ID" <<'PY'
           import ipaddress, re, sys
           from urllib.parse import urlparse
@@ -104,10 +104,15 @@ jobs:
                   pass
               else:
                   raise SystemExit(f"{label} must use the InstaBox public hostname, not a literal IP")
-          if len({urlparse(value).hostname for value in sys.argv[1:4]}) != 3:
-              raise SystemExit("API_ORIGIN, CDN_ORIGIN and APEX_ORIGIN must use three different published port hostnames")
           if not re.fullmatch(r"m_[a-z2-7]{26}", sys.argv[4]):
               raise SystemExit("MACHINE_ID must match the exact InstaBox ID format m_ plus 26 lowercase base32 characters")
+          machine_suffix = sys.argv[4][2:]
+          expected_caddy_host = f"8443-{machine_suffix}.instabox.tech"
+          expected_cdn_host = f"8081-{machine_suffix}.instabox.tech"
+          if urlparse(sys.argv[1]).hostname != expected_caddy_host or urlparse(sys.argv[3]).hostname != expected_caddy_host:
+              raise SystemExit("API_ORIGIN and APEX_ORIGIN must use the same exact selected-machine 8443 Caddy origin")
+          if urlparse(sys.argv[2]).hostname != expected_cdn_host:
+              raise SystemExit("CDN_ORIGIN must use the separate exact selected-machine 8081 Go CDN origin")
           PY
           machine_status="$(curl -sS --connect-timeout 5 --max-time 15 -o /tmp/instabox-machine.json -w '%{http_code}' -H "X-API-Key: $INSTABOX_API_KEY" "https://api.instabox.sh/v1/machines/$MACHINE_ID" || true)"
           if [[ "$machine_status" != "200" ]] || ! jq -e '.state != null' /tmp/instabox-machine.json >/dev/null; then
