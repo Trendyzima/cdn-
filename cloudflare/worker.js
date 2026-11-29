@@ -661,9 +661,17 @@ export default {
       request.method === "POST" &&
       incoming.pathname === "/api/social/posts" &&
       hasIdempotencyKey;
+    // Safaricom STK callbacks are naturally idempotent on CheckoutRequestID:
+    // the Backend verifies the provider result, locks the top-up row, and
+    // returns "Already settled" for duplicates. Only this exact callback
+    // route is replayable; wallet transfers and STK initiation remain unsafe.
+    const idempotentMpesaCallback =
+      request.method === "POST" &&
+      incoming.pathname === "/api/wallet/mpesa/callback";
     const replaySafe =
       (["GET", "HEAD", "OPTIONS"].includes(request.method) && !request.headers.get("upgrade")) ||
-      idempotentPostCreate;
+      idempotentPostCreate ||
+      idempotentMpesaCallback;
     // Clone only requests whose explicit replay contract permits retry. In
     // particular, never create a second body stream for login credentials.
     const retryRequest = replaySafe ? request.clone() : null;

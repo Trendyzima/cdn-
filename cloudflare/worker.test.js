@@ -1093,6 +1093,56 @@ test("does not replay a non-idempotent POST after waking the machine", async (t)
 });
 
 
+test("replays the idempotent M-Pesa provider callback after InstaBox wakes", async (t) => {
+  restoreFetch(t);
+  let originCalls = 0;
+  let wakeCalls = 0;
+  let originalBody = "";
+  globalThis.fetch = async (request, init = {}) => {
+    const url = typeof request === "string" ? request : request.url;
+    if (url === "https://api.instabox.sh/v1/machines/m_test123/wake") {
+      wakeCalls += 1;
+      return Response.json({
+        id: "m_test123",
+        state: "running",
+        desiredState: "running",
+        runtime: { ready: true },
+      });
+    }
+    if (url === apiOrigin + "/internal/edge/recovery-ready") {
+      return Response.json({ ok: true, ready: true, service: "testagram-api" });
+    }
+    if (url === apiOrigin + "/api/wallet/mpesa/callback") {
+      originCalls += 1;
+      if (originCalls === 1) return new Response("machine waking", { status: 503 });
+      originalBody = await request.clone().text();
+      return Response.json({ ResultCode: 0, ResultDesc: "Accepted" }, { status: 200 });
+    }
+    throw new Error("unexpected fetch: " + url);
+  };
+
+  const payload = JSON.stringify({
+    Body: {
+      stkCallback: {
+        CheckoutRequestID: "ws_CO_123",
+        ResultCode: 0,
+        CallbackMetadata: { Item: [] },
+      },
+    },
+  });
+  const response = await worker.fetch(new Request("https://api.testagram.site/api/wallet/mpesa/callback", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: payload,
+  }), env({ MACHINE_ID: "m_test123", INSTABOX_API_KEY: "ci-test-key" }));
+
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).ResultCode, 0);
+  assert.equal(originCalls, 2, "the exact idempotent provider callback is replayed once");
+  assert.equal(wakeCalls, 1);
+  assert.equal(originalBody, payload, "the provider callback body must be byte-for-byte preserved");
+});
+
 test("does not replay unrelated mutations even when they carry an Idempotency-Key", async (t) => {
   restoreFetch(t);
   let originCalls = 0;
