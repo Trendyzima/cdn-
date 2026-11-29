@@ -13,11 +13,6 @@ on:
         required: true
         type: boolean
         default: false
-      confirm_legacy_api_route_transfer:
-        description: "Separately authorize removing only api.testagram.site/* when its exact owner is the known legacy testagram-api-edge Worker; the canonical testagram-cdn custom domain will replace it"
-        required: true
-        type: boolean
-        default: false
       confirm_legacy_webfinger_route_transfer:
         description: "Separately authorize removing only the exact testagram.site/.well-known/webfinger* route owned by testagram-web after the canonical apex gateway is deployed"
         required: true
@@ -53,7 +48,6 @@ jobs:
       INSTABOX_API_KEY: ${{ secrets.TESTAGRAM_DB_API || secrets.INSTABOX_API_KEY }}
       CONFIRM_CANONICAL_HOST_ROUTING: ${{ inputs.confirm_canonical_host_routing }}
       CONFIRM_LEGACY_API_DOMAIN_TRANSFER: ${{ inputs.confirm_legacy_api_domain_transfer }}
-      CONFIRM_LEGACY_API_ROUTE_TRANSFER: ${{ inputs.confirm_legacy_api_route_transfer }}
       CONFIRM_LEGACY_WEBFINGER_ROUTE_TRANSFER: ${{ inputs.confirm_legacy_webfinger_route_transfer }}
     steps:
       - uses: actions/checkout@v4
@@ -75,11 +69,11 @@ jobs:
           test -n "$INSTABOX_API_KEY" || { echo "::error::Missing INSTABOX_API_KEY repository secret for request-triggered machine recovery."; exit 1; }
           [[ "$MACHINE_ID" =~ ^m_[a-z2-7]{26}$ ]] || { echo "::error::MACHINE_ID is not a valid InstaBox machine ID."; exit 1; }
           MACHINE_SUFFIX="${MACHINE_ID#m_}"
-          API_ORIGIN="https://8080-${MACHINE_SUFFIX}.instabox.tech"
+          API_ORIGIN="https://8443-${MACHINE_SUFFIX}.instabox.tech"
           CDN_ORIGIN="https://8081-${MACHINE_SUFFIX}.instabox.tech"
           APEX_ORIGIN="https://8443-${MACHINE_SUFFIX}.instabox.tech"
           export API_ORIGIN CDN_ORIGIN APEX_ORIGIN
-          echo "Derived API, CDN and Caddy origins from the selected InstaBox machine and published port numbers."
+          echo "Derived the shared protected Caddy API/apex origin and separate Go CDN origin from the selected InstaBox machine."
           python3 - "$API_ORIGIN" "$CDN_ORIGIN" "$APEX_ORIGIN" "$MACHINE_ID" <<'PY'
           import ipaddress, re, sys
           from urllib.parse import urlparse
@@ -104,10 +98,15 @@ jobs:
                   pass
               else:
                   raise SystemExit(f"{label} must use the InstaBox public hostname, not a literal IP")
-          if len({urlparse(value).hostname for value in sys.argv[1:4]}) != 3:
-              raise SystemExit("API_ORIGIN, CDN_ORIGIN and APEX_ORIGIN must use three different published port hostnames")
           if not re.fullmatch(r"m_[a-z2-7]{26}", sys.argv[4]):
               raise SystemExit("MACHINE_ID must match the exact InstaBox ID format m_ plus 26 lowercase base32 characters")
+          machine_suffix = sys.argv[4][2:]
+          expected_caddy_host = f"8443-{machine_suffix}.instabox.tech"
+          expected_cdn_host = f"8081-{machine_suffix}.instabox.tech"
+          if urlparse(sys.argv[1]).hostname != expected_caddy_host or urlparse(sys.argv[3]).hostname != expected_caddy_host:
+              raise SystemExit("API_ORIGIN and APEX_ORIGIN must use the same exact selected-machine 8443 Caddy origin")
+          if urlparse(sys.argv[2]).hostname != expected_cdn_host:
+              raise SystemExit("CDN_ORIGIN must use the separate exact selected-machine 8081 Go CDN origin")
           PY
           machine_status="$(curl -sS --connect-timeout 5 --max-time 15 -o /tmp/instabox-machine.json -w '%{http_code}' -H "X-API-Key: $INSTABOX_API_KEY" "https://api.instabox.sh/v1/machines/$MACHINE_ID" || true)"
           if [[ "$machine_status" != "200" ]] || ! jq -e '.state != null' /tmp/instabox-machine.json >/dev/null; then
@@ -118,7 +117,7 @@ jobs:
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
 
-          api_status="$(curl -sS --connect-timeout 5 --max-time 15 -D "$tmp/api.headers" -o "$tmp/api.json" -w '%{http_code}' "$API_ORIGIN/healthz" || true)"
+          api_status="$(curl -sS --connect-timeout 5 --max-time 15 -H 'X-Forwarded-Host: api.testagram.site' -D "$tmp/api.headers" -o "$tmp/api.json" -w '%{http_code}' "$API_ORIGIN/healthz" || true)"
           if [[ "$api_status" != "200" ]] ||
              ! grep -Eiq '^x-testagram-service:[[:space:]]*testagram-api[[:space:]]*$' "$tmp/api.headers" ||
              ! jq -e '.ok == true and .service == "testagram-api"' "$tmp/api.json" >/dev/null; then
@@ -129,7 +128,7 @@ jobs:
           # The TV monitor's OIDC-protected route must exist on the selected
           # Backend origin. A 401 without a token proves the handler is present;
           # a 404 means the deployed Backend image is stale or the origin is wrong.
-          tv_catalog_status="$(curl -sS --connect-timeout 5 --max-time 15 -o "$tmp/tv-catalog-unauth.json" -w '%{http_code}' "$API_ORIGIN/internal/tv/catalog" || true)"
+          tv_catalog_status="$(curl -sS --connect-timeout 5 --max-time 15 -H 'X-Forwarded-Host: api.testagram.site' -o "$tmp/tv-catalog-unauth.json" -w '%{http_code}' "$API_ORIGIN/internal/tv/catalog" || true)"
           if [[ "$tv_catalog_status" != "401" ]]; then
             echo "::error::Backend origin does not expose the protected TV catalogue handler (expected 401 without OIDC token, got HTTP $tv_catalog_status)."
             cat "$tmp/tv-catalog-unauth.json" 2>/dev/null || true
@@ -286,43 +285,26 @@ jobs:
           fi
           echo "legacy_api_domain_id=$legacy_api_domain_id" >> "$GITHUB_OUTPUT"
 
-          # The current production inventory may also contain an exact
-          # api.testagram.site/* route owned by the older testagram-api-edge
-          # Worker. It is distinct from the testagram-api custom-domain owner
-          # above, so require a separate default-off approval and capture only
-          # that exact route. Never remove a wildcard or a different owner.
-          legacy_api_route_id=""
+          # Backend's testagram-api-edge Worker is the canonical public API
+          # ingress. It injects the edge capability and delegates to this CDN
+          # Worker through a service binding. Preserve that route: removing it
+          # would expose the CDN custom domain directly and break token-gated
+          # API ingress. Fail closed unless the exact route already exists.
           api_edge_routes="$(jq -c '[.result[]? | select(.pattern=="api.testagram.site/*")]' <<<"$routes")"
           api_edge_route_count="$(jq 'length' <<<"$api_edge_routes")"
-          [[ "$api_edge_route_count" -le 1 ]] || {
-            echo "::error::Multiple exact api.testagram.site/* Worker routes exist; refusing ambiguous API route transfer."
+          [[ "$api_edge_route_count" == "1" ]] || {
+            echo "::error::Exactly one api.testagram.site/* route owned by testagram-api-edge is required before deploying the CDN custom domain."
             jq -c '.' <<<"$api_edge_routes"; exit 1;
           }
-          if [[ "$api_edge_route_count" == "1" ]]; then
-            api_edge_route="$(jq -c '.[0]' <<<"$api_edge_routes")"
-            api_edge_script="$(jq -r '.script // empty' <<<"$api_edge_route")"
-            api_edge_id="$(jq -r '.id // empty' <<<"$api_edge_route")"
-            if [[ "$api_edge_script" == "testagram-api-edge" && -n "$api_edge_id" ]]; then
-              [[ "$CONFIRM_LEGACY_API_ROUTE_TRANSFER" == "true" ]] || {
-                echo "::error::api.testagram.site/* is still owned by testagram-api-edge. Set confirm_legacy_api_route_transfer=true as a separate explicit approval to transfer this exact route."
-                exit 1
-              }
-              legacy_api_route_id="$api_edge_id"
-              echo "Captured exact legacy API Worker route $legacy_api_route_id for a separately approved transfer."
-            elif [[ "$api_edge_script" == "testagram-cdn" && -n "$api_edge_id" ]]; then
-              echo "api.testagram.site/* is already owned by the canonical testagram-cdn gateway."
-            else
-              echo "::error::api.testagram.site/* is owned by unexpected Worker $api_edge_script; refusing route transfer."
-              exit 1
-            fi
-          else
-            [[ "$CONFIRM_LEGACY_API_ROUTE_TRANSFER" != "true" ]] || {
-              echo "::error::Legacy API route transfer was explicitly requested but the exact testagram-api-edge route is absent; refusing stale approval."
-              exit 1
-            }
-            echo "No exact api.testagram.site/* route exists; no API route removal is required."
-          fi
-          echo "legacy_api_route_id=$legacy_api_route_id" >> "$GITHUB_OUTPUT"
+          api_edge_route="$(jq -c '.[0]' <<<"$api_edge_routes")"
+          api_edge_script="$(jq -r '.script // empty' <<<"$api_edge_route")"
+          api_edge_id="$(jq -r '.id // empty' <<<"$api_edge_route")"
+          [[ "$api_edge_script" == "testagram-api-edge" && -n "$api_edge_id" ]] || {
+            echo "::error::api.testagram.site/* must remain owned by the canonical Backend testagram-api-edge Worker; refusing CDN deployment."
+            jq -c '.' <<<"$api_edge_route"; exit 1;
+          }
+          echo "canonical_api_edge_route_id=$api_edge_id" >> "$GITHUB_OUTPUT"
+          echo "Verified the canonical Backend API edge route and will preserve it throughout CDN custom-domain reconciliation." >> "$GITHUB_STEP_SUMMARY"
 
           pages_status="$(curl -sS --connect-timeout 5 --max-time 15 -o /tmp/apex-pages-domain.json -w '%{http_code}' "$API/accounts/$CF_ACCOUNT_ID/pages/projects/testagram-flutter-web/domains/testagram.site" -H "Authorization: Bearer $CF_API_TOKEN" || true)"
           pages_attached=false
@@ -368,7 +350,7 @@ jobs:
             exact_routes="$(jq -r --arg host "$host" '.result[]? | select(.pattern==($host+"/*")) | [.script,.id] | @tsv' <<<"$routes")"
             while IFS=$'\t' read -r script route_id; do
               [[ -n "$route_id" ]] || continue
-              if [[ "$host" == "api.testagram.site" && "$script" == "testagram-api-edge" && "$route_id" == "$legacy_api_route_id" && -n "$legacy_api_route_id" ]]; then
+              if [[ "$host" == "api.testagram.site" && "$script" == "testagram-api-edge" && "$route_id" == "$api_edge_id" && -n "$api_edge_id" ]]; then
                 continue
               fi
               if [[ "$script" != "testagram-cdn" ]]; then
@@ -606,40 +588,6 @@ jobs:
           }
           echo "Verified the exact legacy API Worker custom domain is detached; Wrangler will attach the canonical gateway domain next."
 
-      - name: Detach only the explicitly approved legacy API Worker route
-        id: detach_legacy_api_route
-        if: steps.preflight.outputs.legacy_api_route_id != ''
-        shell: bash
-        run: |
-          set -euo pipefail
-          API=https://api.cloudflare.com/client/v4
-          zone_id="${{ steps.preflight.outputs.zone_id }}"
-          route_id="${{ steps.preflight.outputs.legacy_api_route_id }}"
-          routes="$(curl --retry 2 --retry-all-errors -fsS "$API/zones/$zone_id/workers/routes?per_page=100&page=1" -H "Authorization: Bearer $CF_API_TOKEN")"
-          jq -e --arg id "$route_id" '.success == true and any(.result[]?; .id == $id and .pattern == "api.testagram.site/*" and .script == "testagram-api-edge")' <<<"$routes" >/dev/null || {
-            echo "::error::The exact legacy API route changed after preflight; refusing to delete an unexpected route."
-            exit 1
-          }
-          curl --retry 2 --retry-all-errors --retry-delay 2 -fsS -X DELETE "$API/zones/$zone_id/workers/routes/$route_id" -H "Authorization: Bearer $CF_API_TOKEN" | jq -e '.success == true' >/dev/null
-          removed=false
-          for attempt in $(seq 1 30); do
-            remaining="$(curl --retry 2 --retry-all-errors -fsS "$API/zones/$zone_id/workers/routes?per_page=100&page=1" -H "Authorization: Bearer $CF_API_TOKEN")"
-            jq -e '.success == true and ((.result_info.total_pages // 1) <= 1)' <<<"$remaining" >/dev/null || {
-              echo "::error::Cannot verify exact API route removal."
-              exit 1
-            }
-            if ! jq -e --arg id "$route_id" '.result[]? | select(.id == $id)' <<<"$remaining" >/dev/null; then
-              removed=true
-              break
-            fi
-            sleep 2
-          done
-          [[ "$removed" == "true" ]] || {
-            echo "::error::The exact legacy API route remains after 60 seconds; refusing custom-domain deployment."
-            exit 1
-          }
-          echo "Verified only the approved api.testagram.site/* route owned by testagram-api-edge was removed."
-
       - name: Release only api.testagram.site DNS records for the custom-domain handoff
         id: release_api_dns
         if: steps.preflight.outputs.legacy_api_domain_id != ''
@@ -750,6 +698,14 @@ jobs:
           }
           echo "Verified api.testagram.site custom-domain ownership by the canonical gateway."
 
+          routes="$(curl --retry 2 --retry-all-errors -fsS "$API/zones/$zone_id/workers/routes?per_page=100&page=1" -H "Authorization: Bearer $CF_API_TOKEN")"
+          jq -e --arg id "${{ steps.preflight.outputs.canonical_api_edge_route_id }}" '.success == true and any(.result[]?; .id == $id and .pattern == "api.testagram.site/*" and .script == "testagram-api-edge")' <<<"$routes" >/dev/null || {
+            echo "::error::The canonical Backend API edge route was removed or changed during CDN deployment."
+            jq -c '.result[]? | select(.pattern == "api.testagram.site/*")' <<<"$routes"
+            exit 1
+          }
+          echo "Verified the canonical Backend API edge route remains in front of the CDN custom domain."
+
       - name: Remove the exact stale WebFinger route from Flutter Pages Worker
         if: steps.preflight.outputs.legacy_webfinger_route_id != ''
         shell: bash
@@ -782,6 +738,18 @@ jobs:
           set -euo pipefail
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
+          # The source has no scheduled handler or cron trigger. The deployed
+          # Worker must not retain the stale */5 cron observed in the prior
+          # production inventory; no timer may be used as a machine keepalive.
+          schedules="$(curl --retry 2 --retry-all-errors -fsS \
+            "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/workers/scripts/testagram-cdn/schedules" \
+            -H "Authorization: Bearer $CF_API_TOKEN")"
+          jq -e '.success == true and ((.result.schedules // []) | length == 0)' <<<"$schedules" >/dev/null || {
+            echo "::error::Canonical CDN Worker still has scheduled triggers; remove stale cron schedules. InstaBox recovery must be event-driven, never a periodic keepalive."
+            jq -c '.result.schedules // .result // .' <<<"$schedules"
+            exit 1
+          }
+          echo "Verified canonical CDN Worker has no cron triggers or periodic machine keepalive."
           check_public_federation() {
             local dir="$1" expected="Federation is disabled until locked G3 protocol acceptance passes."
             local status
@@ -982,8 +950,8 @@ jobs:
       - name: Ensure API hostname rolls forward only to the native gateway after a failed cutover
         if: >-
           failure() &&
-          (steps.preflight.outputs.legacy_api_domain_id != '' || steps.preflight.outputs.legacy_api_route_id != '') &&
-          (steps.detach_legacy_api_domain.outcome != 'skipped' || steps.detach_legacy_api_route.outcome != 'skipped') &&
+          steps.preflight.outputs.legacy_api_domain_id != '' &&
+          steps.detach_legacy_api_domain.outcome != 'skipped' &&
           steps.verify_gateway.outcome != 'success'
         shell: bash
         run: |

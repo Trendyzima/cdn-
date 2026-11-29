@@ -458,6 +458,9 @@ async function waitForApplicationReadiness(env, retryAfter = null) {
           "Authorization": `Bearer ${token}`,
           "Accept": "application/json",
           "Cache-Control": "no-store",
+          // The Caddy 8443 listener routes only this exact API probe host to
+          // Backend; never let the readiness check fall through to www.
+          "X-Forwarded-Host": "api.testagram.site",
         },
       });
       if (response.status === 200) {
