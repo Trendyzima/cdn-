@@ -290,6 +290,10 @@ test("every public hostname enters the same InstaBox wake path on a genuine orig
       }
       if (url === apiOrigin + "/internal/edge/recovery-ready") {
         readinessCalls += 1;
+        const readinessHeaders = new Headers(init?.headers);
+        assert.equal(readinessHeaders.get("authorization"), "Bearer " + env().EDGE_RECOVERY_READINESS_TOKEN);
+        assert.equal(readinessHeaders.get("x-forwarded-host"), "api.testagram.site");
+        assert.equal(readinessHeaders.get("cache-control"), "no-store");
         return Response.json({ ok: true, ready: true, service: "testagram-api" });
       }
       if (targetCheck && url === expectedOrigin + targetCheck.path) {
