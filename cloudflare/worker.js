@@ -655,7 +655,9 @@ export default {
     target.pathname = incoming.pathname;
     target.search = incoming.search;
     const hasIdempotencyKey = Boolean(request.headers.get("idempotency-key")?.trim());
-    // Match the Backend's only currently replay-safe mutation contract.
+    // This is one of two explicit mutation replay contracts. Keep this
+    // exact post-create path/key requirement separate from the verified
+    // Safaricom callback exception below; no arbitrary keyed write is safe.
     // An arbitrary Idempotency-Key must never make another mutation replayable.
     const idempotentPostCreate =
       request.method === "POST" &&
