@@ -461,7 +461,11 @@ test("forwards API methods, authorization, JSON body and query without changing 
     "https://api.testagram.site/api/posts?source=mobile",
     {
       method: "POST",
-      headers: { authorization: "Bearer user-token", "content-type": "application/json" },
+      headers: {
+        authorization: "Bearer user-token",
+        "content-type": "application/json",
+        "x-testagram-edge-token": "trusted-api-edge-token",
+      },
       body: JSON.stringify({ text: "hello" }),
     },
   ), env());
@@ -469,6 +473,7 @@ test("forwards API methods, authorization, JSON body and query without changing 
   assert.equal(upstream.method, "POST");
   assert.equal(upstream.headers.get("authorization"), "Bearer user-token");
   assert.equal(upstream.headers.get("content-type"), "application/json");
+  assert.equal(upstream.headers.get("x-testagram-edge-token"), "trusted-api-edge-token");
   assert.deepEqual(await upstream.json(), { text: "hello" });
   assert.equal(new URL(upstream.url).search, "?source=mobile");
 });
