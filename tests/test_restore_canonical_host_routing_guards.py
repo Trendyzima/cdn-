@@ -8,6 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / ".github" / "workflows" / "restore-canonical-host-routing.yml").read_text(
     encoding="utf-8"
 )
+WRANGLER = (ROOT / "cloudflare" / "wrangler.toml").read_text(encoding="utf-8")
+WORKER = (ROOT / "cloudflare" / "worker.js").read_text(encoding="utf-8")
 
 
 class CanonicalHostRoutingGuardsTest(unittest.TestCase):
