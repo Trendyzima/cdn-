@@ -62,6 +62,16 @@ class CanonicalHostRoutingGuardsTest(unittest.TestCase):
         self.assertNotIn('DELETE "$API/zones/$zone_id/dns_records/"', WORKFLOW)
 
 
+    def test_api_and_apex_origins_share_the_protected_caddy_8443_listener(self):
+        self.assertIn('API_ORIGIN="https://8443-${MACHINE_SUFFIX}.instabox.tech"', WORKFLOW)
+        self.assertIn('APEX_ORIGIN="https://8443-${MACHINE_SUFFIX}.instabox.tech"', WORKFLOW)
+        self.assertIn('CDN_ORIGIN="https://8081-${MACHINE_SUFFIX}.instabox.tech"', WORKFLOW)
+        self.assertNotIn('API_ORIGIN="https://8080-', WORKFLOW)
+        self.assertIn('expected_caddy_host = f"8443-{machine_suffix}.instabox.tech"', WORKFLOW)
+        self.assertIn('expected_cdn_host = f"8081-{machine_suffix}.instabox.tech"', WORKFLOW)
+        self.assertIn("API_ORIGIN and APEX_ORIGIN must use the same exact selected-machine 8443 Caddy origin", WORKFLOW)
+        self.assertIn("CDN_ORIGIN must use the separate exact selected-machine 8081 Go CDN origin", WORKFLOW)
+
     def test_api_edge_route_transfer_requires_exact_owner_and_separate_approval(self):
         self.assertIn('select(.pattern=="api.testagram.site/*")', WORKFLOW)
         self.assertIn('[[ "$api_edge_script" == "testagram-api-edge" && -n "$api_edge_id" ]]', WORKFLOW)
