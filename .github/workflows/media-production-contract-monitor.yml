@@ -21,70 +21,84 @@ jobs:
       - name: Probe public media gateway and an existing private object
         shell: bash
         env:
-          CDN_MEDIA_ASSERTION_SECRET: ${{ secrets.CDN_MEDIA_ASSERTION_SECRET }}
-          MEDIA_SMOKE_OWNER_ID: ${{ vars.MEDIA_SMOKE_OWNER_ID }}
-          MEDIA_SMOKE_VIEWER_ID: ${{ vars.MEDIA_SMOKE_VIEWER_ID }}
+          MEDIA_SMOKE_EMAIL: ${{ secrets.MEDIA_SMOKE_EMAIL }}
+          MEDIA_SMOKE_PASSWORD: ${{ secrets.MEDIA_SMOKE_PASSWORD }}
           MEDIA_SMOKE_OBJECT_KEY: ${{ vars.MEDIA_SMOKE_OBJECT_KEY }}
         run: |
           set -euo pipefail
+          api="https://api.testagram.site"
           base="https://media.testagram.site"
           tmp="$(mktemp -d)"
-          trap 'rm -rf "$tmp"' EXIT
+          access_token=""
+          trap '
+            if [[ -n "$access_token" ]]; then
+              curl -sS --connect-timeout 5 --max-time 10 -o /dev/null \
+                -X POST -H "Authorization: Bearer $access_token" \
+                "$api/api/auth/logout" || true
+            fi
+            rm -rf "$tmp"
+          ' EXIT
 
-          # Require a pre-provisioned, known-good private object and the same
-          # Backend assertion key. Never treat a missing object (404) as proof
-          # that anonymous access was denied. Until the fixture is configured,
-          # report NOT ARMED rather than a misleading PASS or a noisy failure.
-          if [[ -z "${CDN_MEDIA_ASSERTION_SECRET:-}" ||
-                -z "${MEDIA_SMOKE_OWNER_ID:-}" ||
-                -z "${MEDIA_SMOKE_VIEWER_ID:-}" ||
+          # The Backend issues the viewer assertion only after authenticating
+          # the dedicated smoke account and checking its canonical private
+          # media ownership/state. Never copy the assertion signing secret
+          # into CDN CI or mint viewer assertions in this workflow.
+          if [[ -z "${MEDIA_SMOKE_EMAIL:-}" ||
+                -z "${MEDIA_SMOKE_PASSWORD:-}" ||
                 -z "${MEDIA_SMOKE_OBJECT_KEY:-}" ]]; then
             {
               echo "## Testagram media production contract"
               echo "- Result: NOT ARMED"
-              echo "- Required configuration: CDN_MEDIA_ASSERTION_SECRET secret and MEDIA_SMOKE_OWNER_ID, MEDIA_SMOKE_VIEWER_ID, MEDIA_SMOKE_OBJECT_KEY repository variables"
+              echo "- Required configuration: MEDIA_SMOKE_EMAIL and MEDIA_SMOKE_PASSWORD repository secrets, plus MEDIA_SMOKE_OBJECT_KEY repository variable"
               echo "- No authorization claim was made; the private-object control was not run"
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          if [[ ! "$MEDIA_SMOKE_OBJECT_KEY" =~ ^users/[A-Za-z0-9._-]{1,128}/[a-f0-9]{32}$ ]]; then
+            echo "MEDIA_SMOKE_OBJECT_KEY must be a canonical owner-scoped media key" >&2
+            exit 1
+          fi
 
-          python3 - <<'PY' > "$tmp/viewer-assertion"
-          import base64, hashlib, hmac, json, os, re, secrets, time
-          owner = os.environ["MEDIA_SMOKE_OWNER_ID"]
-          viewer = os.environ["MEDIA_SMOKE_VIEWER_ID"]
-          key = os.environ["MEDIA_SMOKE_OBJECT_KEY"]
-          secret = os.environ["CDN_MEDIA_ASSERTION_SECRET"].encode()
-          if len(secret) < 32:
-              raise SystemExit("CDN media assertion secret must contain at least 32 bytes")
-          if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", owner):
-              raise SystemExit("invalid media smoke owner ID")
-          if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", viewer):
-              raise SystemExit("invalid media smoke viewer ID")
-          if not re.fullmatch(rf"users/{re.escape(owner)}/[a-f0-9]{{32}}", key):
-              raise SystemExit("media smoke key must be an owner-bound canonical private object key")
-          now = int(time.time())
-          claims = {
-              "v": "v1", "iss": "testagram-backend", "aud": "testagram-cdn",
-              "sub": viewer, "owner": owner, "key": key, "visibility": "private",
-              "iat": now, "exp": now + 120, "jti": secrets.token_hex(16),
-          }
-          payload = base64.urlsafe_b64encode(
-              json.dumps(claims, separators=(",", ":")).encode()
-          ).decode().rstrip("=")
-          signing_input = "v1." + payload
-          signature = hmac.new(secret, signing_input.encode(), hashlib.sha256).digest()
-          print(signing_input + "." + base64.urlsafe_b64encode(signature).decode().rstrip("="))
-          PY
-          viewer_assertion="$(cat "$tmp/viewer-assertion")"
+          login_status="$(curl -sS --connect-timeout 5 --max-time 20 \
+            -H 'Content-Type: application/json' \
+            -o "$tmp/login.json" -w '%{http_code}' \
+            -d "$(jq -n --arg email "$MEDIA_SMOKE_EMAIL" --arg password "$MEDIA_SMOKE_PASSWORD" '{email:$email,password:$password}')" \
+            "$api/api/auth/login" || true)"
+          if [[ "$login_status" != "200" ]]; then
+            echo "Native smoke-account login failed: HTTP $login_status" >&2
+            exit 1
+          fi
+          access_token="$(jq -er '.data.access_token' "$tmp/login.json")"
+          [[ -n "$access_token" ]] || { echo "Backend login response omitted access token" >&2; exit 1; }
+          echo "::add-mask::$access_token"
+
+          authorization_status="$(curl -sS --connect-timeout 5 --max-time 20 \
+            -H "Authorization: Bearer $access_token" \
+            -H 'Content-Type: application/json' \
+            -o "$tmp/authorization.json" -w '%{http_code}' \
+            -d "$(jq -n --arg key "$MEDIA_SMOKE_OBJECT_KEY" '{key:$key}')" \
+            "$api/api/media/cdn-download-url" || true)"
+          if [[ "$authorization_status" != "200" ]]; then
+            echo "Backend did not authorize the configured private smoke object: HTTP $authorization_status" >&2
+            exit 1
+          fi
+          viewer_assertion="$(jq -er '.data.authorization' "$tmp/authorization.json")"
+          media_url="$(jq -er '.data.url' "$tmp/authorization.json")"
+          visibility="$(jq -er '.data.visibility' "$tmp/authorization.json")"
           echo "::add-mask::$viewer_assertion"
+          expected_url="$base/v1/$MEDIA_SMOKE_OBJECT_KEY"
+          if [[ "$media_url" != "$expected_url" || "$visibility" != "private" ]]; then
+            echo "Backend returned an unexpected CDN URL or non-private visibility" >&2
+            exit 1
+          fi
 
           attempt=1
           while (( attempt <= 3 )); do
             health_status="$(curl -sS --connect-timeout 5 --max-time 15 -H 'Cache-Control: no-cache' -D "$tmp/health.headers" -o "$tmp/health.json" -w '%{http_code}' "$base/healthz?monitor_probe=$GITHUB_RUN_ID-$attempt" || true)"
             ready_status="$(curl -sS --connect-timeout 5 --max-time 15 -o /dev/null -w '%{http_code}' "$base/readyz?monitor_probe=$GITHUB_RUN_ID-$attempt" || true)"
             metrics_status="$(curl -sS --connect-timeout 5 --max-time 15 -o /dev/null -w '%{http_code}' "$base/metrics?monitor_probe=$GITHUB_RUN_ID-$attempt" || true)"
-            authorized_status="$(curl -sS --connect-timeout 5 --max-time 15 -I -H "Authorization: Bearer $viewer_assertion" -D "$tmp/authorized.headers" -o /dev/null -w '%{http_code}' "$base/v1/$MEDIA_SMOKE_OBJECT_KEY" || true)"
-            anonymous_status="$(curl -sS --connect-timeout 5 --max-time 15 -I -o /dev/null -w '%{http_code}' "$base/v1/$MEDIA_SMOKE_OBJECT_KEY" || true)"
+            authorized_status="$(curl -sS --connect-timeout 5 --max-time 15 -I -H "Authorization: $viewer_assertion" -D "$tmp/authorized.headers" -o /dev/null -w '%{http_code}' "$media_url" || true)"
+            anonymous_status="$(curl -sS --connect-timeout 5 --max-time 15 -I -o /dev/null -w '%{http_code}' "$media_url" || true)"
 
             if [[ "$health_status" == "200" ]] &&
                grep -Eiq '^x-testagram-cdn:[[:space:]]*testagram-edge[[:space:]]*$' "$tmp/health.headers" &&
@@ -101,11 +115,11 @@ jobs:
                 echo "- Health: HTTP $health_status; canonical Go CDN identity and pinned version"
                 echo "- Public readiness: HTTP $ready_status (private listener remains hidden)"
                 echo "- Public metrics: HTTP $metrics_status (private listener remains hidden)"
-                echo "- Existing private object: authorized HEAD HTTP $authorized_status"
+                echo "- Backend-issued viewer assertion: authorized HEAD HTTP $authorized_status"
                 echo "- Private cache policy: private, no-store"
-                echo "- Same object without assertion: HTTP $anonymous_status (denied)"
+                echo "- Same existing private object without assertion: HTTP $anonymous_status (denied)"
                 echo "- Probe attempt: $attempt"
-                echo "- Scope: read-only authorization smoke; no object mutation or storage-preservation claim"
+                echo "- Scope: media access is read-only; one ephemeral native session is created and revoked; no storage-preservation claim"
               } >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
@@ -126,7 +140,7 @@ jobs:
                 echo "- Public metrics: HTTP $metrics_status (expected 404)"
                 echo "- Existing private object authorized HEAD: HTTP $authorized_status (expected 200)"
                 echo "- Same object anonymous HEAD: HTTP $anonymous_status (expected 401, 403 or non-disclosing 404)"
-                echo "- Scope: read-only authorization smoke; no object mutation or storage-preservation claim"
+                echo "- Scope: media access is read-only; one ephemeral native session is created and revoked; no storage-preservation claim"
               } >> "$GITHUB_STEP_SUMMARY"
               exit 1
             fi
