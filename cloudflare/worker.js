@@ -215,6 +215,20 @@ function retryAfterSeconds(headers) {
   return Number.isSafeInteger(seconds) && seconds > 0 ? Math.min(seconds, 86400) : null;
 }
 
+const ORIGIN_GATEWAY_FAILURE_STATUSES = new Set([
+  502, 503, 504,
+  // Cloudflare origin-connectivity/TLS failures can be returned as HTTP
+  // responses instead of rejected subrequests. They must enter the same
+  // guarded wake path as a transport exception or the first real user request
+  // can fail without ever waking an idle-paused InstaBox machine.
+  520, 521, 522, 523, 524, 525, 526,
+]);
+
+function isOriginGatewayFailure(response) {
+  return ORIGIN_GATEWAY_FAILURE_STATUSES.has(response.status) &&
+    response.headers.get("x-testagram-service") !== "testagram-api";
+}
+
 async function providerJson(response) {
   const text = await response.text();
   if (!text) return {};
@@ -238,7 +252,7 @@ function readyMachine(machine, machineId) {
   return String(machine?.id || "") === machineId &&
     machine?.state === "running" &&
     machine?.runtime?.ready === true &&
-    (machine?.desiredState === undefined || machine.desiredState === "running");
+    machine?.desiredState === "running";
 }
 
 async function waitForMachineReady(machineUrl, auth, machineId, retryAfter) {
@@ -251,7 +265,9 @@ async function waitForMachineReady(machineUrl, auth, machineId, retryAfter) {
     if (String(machine?.id || "") !== machineId) return { ready: false, retryAfter };
     if (readyMachine(machine, machineId)) return { ready: true, retryAfter: null };
     // A provider-side manual stop is operator intent. Do not reverse it.
-    if (machine?.desiredState === "stopped") return { ready: false, retryAfter };
+    // Only a provider-confirmed running intent is eligible for readiness.
+    // Fail closed for stopped, suspended, missing, or newly introduced states.
+    if (machine?.desiredState !== "running") return { ready: false, retryAfter };
     if (attempt < 19) await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   return { ready: false, retryAfter: retryAfter ?? 5 };
@@ -596,9 +612,7 @@ export default {
     }
 
     const originGatewayFailure =
-      !originTransportFailed &&
-      [502, 503, 504].includes(upstreamResponse.status) &&
-      upstreamResponse.headers.get("x-testagram-service") !== "testagram-api";
+      !originTransportFailed && isOriginGatewayFailure(upstreamResponse);
 
     if (originTransportFailed || originGatewayFailure) {
       if (upstreamResponse) {
@@ -643,9 +657,7 @@ export default {
         return recoveryUnavailable("machine_waking_or_unavailable", null, request);
       }
 
-      const retryIsGatewayFailure =
-        [502, 503, 504].includes(upstreamResponse.status) &&
-        upstreamResponse.headers.get("x-testagram-service") !== "testagram-api";
+      const retryIsGatewayFailure = isOriginGatewayFailure(upstreamResponse);
       if (retryIsGatewayFailure) {
         try { await upstreamResponse.body?.cancel(); } catch {}
         return recoveryUnavailable("machine_waking_or_unavailable", null, request);

@@ -1376,3 +1376,124 @@ test("Durable Object retains keys while concurrent recovery leases exist and rot
   assert.notEqual(firstWakeKey, nextEpochKey, "a new epoch begins after all leases finish and recovery was confirmed");
   await release(nextEpochLease.leaseId, false);
 });
+
+
+test("wakes InstaBox when Cloudflare returns an origin-connectivity 522 response", async (t) => {
+  restoreFetch(t);
+  let originCalls = 0;
+  let wakeCalls = 0;
+  let readinessCalls = 0;
+  globalThis.fetch = async (request, init = {}) => {
+    const url = typeof request === "string" ? request : request.url;
+    const method = typeof request === "string" ? (init.method || "GET") : request.method;
+    if (url === apiOrigin + "/api/social/feed") {
+      originCalls += 1;
+      if (originCalls === 1) {
+        return new Response("Cloudflare origin connection timed out", { status: 522 });
+      }
+      return new Response("feed restored after cold start", {
+        status: 200,
+        headers: { "x-testagram-service": "testagram-api" },
+      });
+    }
+    if (url === "https://api.instabox.sh/v1/machines/m_test123/wake" && method === "POST") {
+      wakeCalls += 1;
+      return Response.json({ machine: {
+        id: "m_test123",
+        state: "running",
+        desiredState: "running",
+        runtime: { ready: true },
+      } });
+    }
+    if (url === apiOrigin + "/internal/edge/recovery-ready") {
+      readinessCalls += 1;
+      return Response.json({ ok: true, ready: true, service: "testagram-api" });
+    }
+    throw new Error("unexpected fetch: " + method + " " + url);
+  };
+
+  const response = await worker.fetch(
+    new Request("https://api.testagram.site/api/social/feed"),
+    env({ MACHINE_ID: "m_test123", INSTABOX_API_KEY: "ci-test-key" }),
+  );
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), "feed restored after cold start");
+  assert.equal(originCalls, 2);
+  assert.equal(wakeCalls, 1);
+  assert.equal(readinessCalls, 1);
+});
+
+
+test("does not wake InstaBox for an application-owned 503 response", async (t) => {
+  restoreFetch(t);
+  let originCalls = 0;
+  let providerCalls = 0;
+  globalThis.fetch = async (request) => {
+    const url = typeof request === "string" ? request : request.url;
+    if (url === apiOrigin + "/api/auth/signup") {
+      originCalls += 1;
+      return new Response(JSON.stringify({ ok: false, error: "registration_temporarily_unavailable" }), {
+        status: 503,
+        headers: {
+          "content-type": "application/json",
+          "x-testagram-service": "testagram-api",
+        },
+      });
+    }
+    if (url.startsWith("https://api.instabox.sh/")) {
+      providerCalls += 1;
+      throw new Error("provider must not be contacted for an application-owned response");
+    }
+    throw new Error("unexpected fetch: " + url);
+  };
+
+  const response = await worker.fetch(
+    new Request("https://api.testagram.site/api/auth/signup", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "person@example.test" }),
+    }),
+    env({ MACHINE_ID: "m_test123", INSTABOX_API_KEY: "ci-test-key" }),
+  );
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("x-testagram-recovery"), null);
+  assert.equal(originCalls, 1);
+  assert.equal(providerCalls, 0);
+});
+
+
+test("does not treat a running runtime without explicit running intent as ready", async (t) => {
+  restoreFetch(t);
+  let machineReads = 0;
+  globalThis.fetch = async (request, init = {}) => {
+    const url = typeof request === "string" ? request : request.url;
+    const method = typeof request === "string" ? (init.method || "GET") : request.method;
+    if (url === apiOrigin + "/api/social/feed") {
+      return new Response("origin unavailable", { status: 503 });
+    }
+    if (url === "https://api.instabox.sh/v1/machines/m_test123/wake" && method === "POST") {
+      return Response.json({ machine: {
+        id: "m_test123",
+        state: "running",
+        runtime: { ready: true },
+      } });
+    }
+    if (url === "https://api.instabox.sh/v1/machines/m_test123" && method === "GET") {
+      machineReads += 1;
+      return Response.json({ machine: {
+        id: "m_test123",
+        state: "running",
+        runtime: { ready: true },
+      } });
+    }
+    throw new Error("unexpected fetch: " + method + " " + url);
+  };
+
+  const response = await worker.fetch(
+    new Request("https://api.testagram.site/api/social/feed"),
+    env({ MACHINE_ID: "m_test123", INSTABOX_API_KEY: "ci-test-key" }),
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "machine_wake_failed");
+  assert.equal(machineReads, 1);
+});
