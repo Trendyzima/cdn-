@@ -1,0 +1,149 @@
+name: Testagram media production contract monitor
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testagram-media-production-contract-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    name: Verify canonical public media and private authorization contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Probe public media gateway and an existing private object
+        shell: bash
+        env:
+          MEDIA_SMOKE_EMAIL: ${{ secrets.MEDIA_SMOKE_EMAIL }}
+          MEDIA_SMOKE_PASSWORD: ${{ secrets.MEDIA_SMOKE_PASSWORD }}
+          MEDIA_SMOKE_OBJECT_KEY: ${{ vars.MEDIA_SMOKE_OBJECT_KEY }}
+        run: |
+          set -euo pipefail
+          api="https://api.testagram.site"
+          base="https://media.testagram.site"
+          tmp="$(mktemp -d)"
+          access_token=""
+          trap '
+            if [[ -n "$access_token" ]]; then
+              curl -sS --connect-timeout 5 --max-time 10 -o /dev/null \
+                -X POST -H "Authorization: Bearer $access_token" \
+                "$api/api/auth/logout" || true
+            fi
+            rm -rf "$tmp"
+          ' EXIT
+
+          # The Backend issues the viewer assertion only after authenticating
+          # the dedicated smoke account and checking its canonical private
+          # media ownership/state. Never copy the assertion signing secret
+          # into CDN CI or mint viewer assertions in this workflow.
+          if [[ -z "${MEDIA_SMOKE_EMAIL:-}" ||
+                -z "${MEDIA_SMOKE_PASSWORD:-}" ||
+                -z "${MEDIA_SMOKE_OBJECT_KEY:-}" ]]; then
+            {
+              echo "## Testagram media production contract"
+              echo "- Result: NOT ARMED"
+              echo "- Required configuration: MEDIA_SMOKE_EMAIL and MEDIA_SMOKE_PASSWORD repository secrets, plus MEDIA_SMOKE_OBJECT_KEY repository variable"
+              echo "- No authorization claim was made; the private-object control was not run"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ ! "$MEDIA_SMOKE_OBJECT_KEY" =~ ^users/[A-Za-z0-9._-]{1,128}/[a-f0-9]{32}$ ]]; then
+            echo "MEDIA_SMOKE_OBJECT_KEY must be a canonical owner-scoped media key" >&2
+            exit 1
+          fi
+
+          login_status="$(curl -sS --connect-timeout 5 --max-time 20 \
+            -H 'Content-Type: application/json' \
+            -o "$tmp/login.json" -w '%{http_code}' \
+            -d "$(jq -n --arg email "$MEDIA_SMOKE_EMAIL" --arg password "$MEDIA_SMOKE_PASSWORD" '{email:$email,password:$password}')" \
+            "$api/api/auth/login" || true)"
+          if [[ "$login_status" != "200" ]]; then
+            echo "Native smoke-account login failed: HTTP $login_status" >&2
+            exit 1
+          fi
+          access_token="$(jq -er '.data.access_token' "$tmp/login.json")"
+          [[ -n "$access_token" ]] || { echo "Backend login response omitted access token" >&2; exit 1; }
+          echo "::add-mask::$access_token"
+
+          authorization_status="$(curl -sS --connect-timeout 5 --max-time 20 \
+            -H "Authorization: Bearer $access_token" \
+            -H 'Content-Type: application/json' \
+            -o "$tmp/authorization.json" -w '%{http_code}' \
+            -d "$(jq -n --arg key "$MEDIA_SMOKE_OBJECT_KEY" '{key:$key}')" \
+            "$api/api/media/cdn-download-url" || true)"
+          if [[ "$authorization_status" != "200" ]]; then
+            echo "Backend did not authorize the configured private smoke object: HTTP $authorization_status" >&2
+            exit 1
+          fi
+          viewer_assertion="$(jq -er '.data.authorization' "$tmp/authorization.json")"
+          media_url="$(jq -er '.data.url' "$tmp/authorization.json")"
+          visibility="$(jq -er '.data.visibility' "$tmp/authorization.json")"
+          echo "::add-mask::$viewer_assertion"
+          expected_url="$base/v1/$MEDIA_SMOKE_OBJECT_KEY"
+          if [[ "$media_url" != "$expected_url" || "$visibility" != "private" ]]; then
+            echo "Backend returned an unexpected CDN URL or non-private visibility" >&2
+            exit 1
+          fi
+
+          attempt=1
+          while (( attempt <= 3 )); do
+            health_status="$(curl -sS --connect-timeout 5 --max-time 15 -H 'Cache-Control: no-cache' -D "$tmp/health.headers" -o "$tmp/health.json" -w '%{http_code}' "$base/healthz?monitor_probe=$GITHUB_RUN_ID-$attempt" || true)"
+            ready_status="$(curl -sS --connect-timeout 5 --max-time 15 -o /dev/null -w '%{http_code}' "$base/readyz?monitor_probe=$GITHUB_RUN_ID-$attempt" || true)"
+            metrics_status="$(curl -sS --connect-timeout 5 --max-time 15 -o /dev/null -w '%{http_code}' "$base/metrics?monitor_probe=$GITHUB_RUN_ID-$attempt" || true)"
+            authorized_status="$(curl -sS --connect-timeout 5 --max-time 15 -I -H "Authorization: $viewer_assertion" -D "$tmp/authorized.headers" -o /dev/null -w '%{http_code}' "$media_url" || true)"
+            anonymous_status="$(curl -sS --connect-timeout 5 --max-time 15 -I -o /dev/null -w '%{http_code}' "$media_url" || true)"
+
+            if [[ "$health_status" == "200" ]] &&
+               grep -Eiq '^x-testagram-cdn:[[:space:]]*testagram-edge[[:space:]]*$' "$tmp/health.headers" &&
+               grep -Eiq '^x-testagram-cdn-version:[[:space:]]*2026-11-15-private-health-listener-v1[[:space:]]*$' "$tmp/health.headers" &&
+               jq -e '.ok == true and .service == "testagram-cdn"' "$tmp/health.json" >/dev/null &&
+               [[ "$ready_status" == "404" ]] &&
+               [[ "$metrics_status" == "404" ]] &&
+               [[ "$authorized_status" == "200" ]] &&
+               grep -Eiq '^cache-control:[[:space:]]*private,[[:space:]]*no-store' "$tmp/authorized.headers" &&
+               [[ "$anonymous_status" == "401" || "$anonymous_status" == "403" || "$anonymous_status" == "404" ]]; then
+              {
+                echo "## Testagram media production contract"
+                echo "- Result: PASS"
+                echo "- Health: HTTP $health_status; canonical Go CDN identity and pinned version"
+                echo "- Public readiness: HTTP $ready_status (private listener remains hidden)"
+                echo "- Public metrics: HTTP $metrics_status (private listener remains hidden)"
+                echo "- Backend-issued viewer assertion: authorized HEAD HTTP $authorized_status"
+                echo "- Private cache policy: private, no-store"
+                echo "- Same existing private object without assertion: HTTP $anonymous_status (denied)"
+                echo "- Probe attempt: $attempt"
+                echo "- Scope: media access is read-only; one ephemeral native session is created and revoked; no storage-preservation claim"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+
+            echo "Attempt $attempt failed: health=$health_status readiness=$ready_status metrics=$metrics_status authorized_private=$authorized_status anonymous_private=$anonymous_status"
+            if (( attempt == 3 )); then
+              echo "--- health headers ---"
+              cat "$tmp/health.headers" 2>/dev/null || true
+              echo "--- health body ---"
+              cat "$tmp/health.json" 2>/dev/null || true
+              echo "--- authorized private headers ---"
+              cat "$tmp/authorized.headers" 2>/dev/null || true
+              {
+                echo "## Testagram media production contract"
+                echo "- Result: FAIL"
+                echo "- Health: HTTP $health_status"
+                echo "- Public readiness: HTTP $ready_status (expected 404)"
+                echo "- Public metrics: HTTP $metrics_status (expected 404)"
+                echo "- Existing private object authorized HEAD: HTTP $authorized_status (expected 200)"
+                echo "- Same object anonymous HEAD: HTTP $anonymous_status (expected 401, 403 or non-disclosing 404)"
+                echo "- Scope: media access is read-only; one ephemeral native session is created and revoked; no storage-preservation claim"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            sleep 10
+            attempt=$((attempt + 1))
+          done
