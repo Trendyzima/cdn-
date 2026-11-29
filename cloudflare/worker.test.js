@@ -266,8 +266,10 @@ test("every public hostname enters the same InstaBox wake path on a genuine orig
     let wakeCalls = 0;
     let readinessCalls = 0;
     let originCalls = 0;
+    const seenUrls = [];
     globalThis.fetch = async (request) => {
       const url = typeof request === "string" ? request : request.url;
+      seenUrls.push(url);
       if (url === "https://api.instabox.sh/v1/machines/m_test123/wake") {
         wakeCalls += 1;
         return Response.json({
@@ -298,7 +300,7 @@ test("every public hostname enters the same InstaBox wake path on a genuine orig
     };
 
     const response = await worker.fetch(new Request(publicUrl), env());
-    assert.equal(response.status, 200, publicUrl);
+    assert.equal(response.status, 200, publicUrl + " calls=" + seenUrls.join(" | "));
     assert.equal(await response.text(), "served after wake", publicUrl);
     assert.equal(wakeCalls, 1, publicUrl + " must wake the same provider machine");
     assert.equal(readinessCalls, 1, publicUrl + " must wait for Backend readiness");
