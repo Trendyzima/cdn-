@@ -299,7 +299,10 @@ test("every public hostname enters the same InstaBox wake path on a genuine orig
       throw new Error("unexpected fetch: " + url);
     };
 
-    const response = await worker.fetch(new Request(publicUrl), env());
+    const response = await worker.fetch(new Request(publicUrl), env({
+      MACHINE_ID: "m_test123",
+      INSTABOX_API_KEY: "ci-test-key",
+    }));
     assert.equal(response.status, 200, publicUrl + " calls=" + seenUrls.join(" | "));
     assert.equal(await response.text(), "served after wake", publicUrl);
     assert.equal(wakeCalls, 1, publicUrl + " must wake the same provider machine");
