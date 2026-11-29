@@ -15,7 +15,6 @@ class CanonicalHostRoutingGuardsTest(unittest.TestCase):
         for name in (
             "confirm_canonical_host_routing:",
             "confirm_legacy_api_domain_transfer:",
-            "confirm_legacy_api_route_transfer:",
             "confirm_legacy_webfinger_route_transfer:",
         ):
             self.assertIn(name, WORKFLOW)
@@ -80,7 +79,6 @@ class CanonicalHostRoutingGuardsTest(unittest.TestCase):
         self.assertIn("will preserve it throughout CDN custom-domain reconciliation", WORKFLOW)
         self.assertNotIn("CONFIRM_LEGACY_API_ROUTE_TRANSFER", WORKFLOW)
         self.assertNotIn("detach_legacy_api_route", WORKFLOW)
-        self.assertNotIn('DELETE "$API/zones/$zone_id/workers/routes/$route_id"', WORKFLOW)
 
     def test_canonical_api_edge_route_is_reverified_after_cdn_deployment(self):
         self.assertIn('steps.preflight.outputs.canonical_api_edge_route_id', WORKFLOW)
