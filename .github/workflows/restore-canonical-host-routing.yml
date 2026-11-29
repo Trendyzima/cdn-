@@ -744,9 +744,9 @@ jobs:
           schedules="$(curl --retry 2 --retry-all-errors -fsS \
             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/workers/scripts/testagram-cdn/schedules" \
             -H "Authorization: Bearer $CF_API_TOKEN")"
-          jq -e '.success == true and ((.result // []) | length == 0)' <<<"$schedules" >/dev/null || {
+          jq -e '.success == true and ((.result.schedules // []) | length == 0)' <<<"$schedules" >/dev/null || {
             echo "::error::Canonical CDN Worker still has scheduled triggers; remove stale cron schedules. InstaBox recovery must be event-driven, never a periodic keepalive."
-            jq -c '.result // .' <<<"$schedules"
+            jq -c '.result.schedules // .result // .' <<<"$schedules"
             exit 1
           }
           echo "Verified canonical CDN Worker has no cron triggers or periodic machine keepalive."
