@@ -1654,6 +1654,51 @@ test("wakes InstaBox when Cloudflare returns an origin-connectivity 522 response
 });
 
 
+test("wakes InstaBox for every configured Cloudflare origin-connectivity status", async (t) => {
+  for (const status of [502, 503, 504, 520, 521, 522, 523, 524, 525, 526]) {
+    await t.test(String(status), async (t) => {
+      restoreFetch(t);
+      let originCalls = 0;
+      let wakeCalls = 0;
+      let readinessCalls = 0;
+      globalThis.fetch = async (request, init = {}) => {
+        const url = typeof request === "string" ? request : request.url;
+        const method = typeof request === "string" ? (init.method || "GET") : request.method;
+        if (url === apiOrigin + "/api/social/feed") {
+          originCalls += 1;
+          if (originCalls === 1) return new Response("origin unavailable", { status });
+          return new Response("feed restored", { status: 200, headers: { "x-testagram-service": "testagram-api" } });
+        }
+        if (url === "https://api.instabox.sh/v1/machines/m_test123/wake" && method === "POST") {
+          wakeCalls += 1;
+          return Response.json({ machine: {
+            id: "m_test123",
+            state: "running",
+            desiredState: "running",
+            runtime: { ready: true },
+          } });
+        }
+        if (url === apiOrigin + "/internal/edge/recovery-ready") {
+          readinessCalls += 1;
+          return Response.json({ ok: true, ready: true, service: "testagram-api" });
+        }
+        throw new Error("unexpected fetch: " + method + " " + url);
+      };
+
+      const response = await worker.fetch(
+        new Request("https://api.testagram.site/api/social/feed"),
+        env({ MACHINE_ID: "m_test123", INSTABOX_API_KEY: "ci-test-key" }),
+      );
+      assert.equal(response.status, 200);
+      assert.equal(await response.text(), "feed restored");
+      assert.equal(originCalls, 2);
+      assert.equal(wakeCalls, 1);
+      assert.equal(readinessCalls, 1);
+    });
+  }
+});
+
+
 test("does not wake InstaBox for an application-owned 503 response", async (t) => {
   restoreFetch(t);
   let originCalls = 0;
