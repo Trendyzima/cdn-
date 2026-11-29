@@ -1010,7 +1010,8 @@ test("does not replay a non-idempotent POST after waking the machine", async (t)
     body: JSON.stringify({ text: "do not duplicate" }),
   }), env({ MACHINE_ID: "m_test123", INSTABOX_API_KEY: "ci-test-key" }));
   assert.equal(response.status, 503);
-  assert.equal((await response.json()).error, "machine_awake_retry_required");
+  assert.equal((await response.json()).error, "application_ready_retry_required");
+  assert.equal(response.headers.get("x-testagram-recovery"), "ready");
   assert.equal(originCalls, 1);
   assert.equal(wakeCalls, 1);
 });
@@ -1044,11 +1045,56 @@ test("does not replay unrelated mutations even when they carry an Idempotency-Ke
   }), env({ MACHINE_ID: "m_test123", INSTABOX_API_KEY: "ci-test-key" }));
 
   assert.equal(response.status, 503);
-  assert.equal((await response.json()).error, "machine_awake_retry_required");
+  assert.equal((await response.json()).error, "application_ready_retry_required");
+  assert.equal(response.headers.get("x-testagram-recovery"), "ready");
   assert.equal(originCalls, 1);
   assert.equal(wakeCalls, 1);
 });
 
+
+test("wakes for Cloudflare bounce ingress but never replays the original DSN", async (t) => {
+  restoreFetch(t);
+  let originCalls = 0;
+  let wakeCalls = 0;
+  let readinessCalls = 0;
+  globalThis.fetch = async (request) => {
+    const url = typeof request === "string" ? request : request.url;
+    if (url === "https://api.instabox.sh/v1/machines/m_test123/wake") {
+      wakeCalls += 1;
+      return Response.json({
+        id: "m_test123",
+        state: "running",
+        desiredState: "running",
+        runtime: { ready: true },
+      });
+    }
+    if (url === apiOrigin + "/internal/edge/recovery-ready") {
+      readinessCalls += 1;
+      return Response.json({ ok: true, ready: true, service: "testagram-api" });
+    }
+    if (url === apiOrigin + "/internal/mail/bounce") {
+      originCalls += 1;
+      return new Response("origin gateway unavailable", { status: 503 });
+    }
+    throw new Error("unexpected fetch: " + url);
+  };
+
+  const response = await worker.fetch(new Request(
+    "https://api.testagram.site/internal/mail/bounce",
+    {
+      method: "POST",
+      headers: { "content-type": "message/rfc822" },
+      body: "Message-ID: <bounce@example.test>\r\n\r\nDSN payload",
+    },
+  ), env({ MACHINE_ID: "m_test123", INSTABOX_API_KEY: "ci-test-key" }));
+
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "application_ready_retry_required");
+  assert.equal(response.headers.get("x-testagram-recovery"), "ready");
+  assert.equal(originCalls, 1, "never replay the signed bounce payload");
+  assert.equal(wakeCalls, 1);
+  assert.equal(readinessCalls, 1);
+});
 
 test("preserves InstaBox max-run cooldown Retry-After for clients", async (t) => {
   restoreFetch(t);
