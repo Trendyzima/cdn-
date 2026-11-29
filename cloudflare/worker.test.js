@@ -253,6 +253,51 @@ test("apex ordinary web paths preserve Caddy's canonical redirect to www", async
 });
 
 
+test("every public hostname enters the same InstaBox wake path on a genuine origin outage", async (t) => {
+  restoreFetch(t);
+  const cases = [
+    ["https://api.testagram.site/api/social/feed", apiOrigin],
+    ["https://media.testagram.site/media/avatar/1", cdnOrigin],
+    ["https://testagram.site/.well-known/nodeinfo", apexOrigin],
+    ["https://www.testagram.site/", apexOrigin],
+  ];
+
+  for (const [publicUrl, expectedOrigin] of cases) {
+    let wakeCalls = 0;
+    let readinessCalls = 0;
+    let originCalls = 0;
+    globalThis.fetch = async (request) => {
+      const url = typeof request === "string" ? request : request.url;
+      if (url === "https://api.instabox.sh/v1/machines/m_test123/wake") {
+        wakeCalls += 1;
+        return Response.json({
+          id: "m_test123",
+          state: "running",
+          desiredState: "running",
+          runtime: { ready: true },
+        });
+      }
+      if (url === apiOrigin + "/internal/edge/recovery-ready") {
+        readinessCalls += 1;
+        return Response.json({ ok: true, ready: true, service: "testagram-api" });
+      }
+      if (url.startsWith(expectedOrigin)) {
+        originCalls += 1;
+        if (originCalls === 1) return new Response("origin is waking", { status: 503 });
+        return new Response("served after wake", { status: 200 });
+      }
+      throw new Error("unexpected fetch: " + url);
+    };
+
+    const response = await worker.fetch(new Request(publicUrl), env());
+    assert.equal(response.status, 200, publicUrl);
+    assert.equal(await response.text(), "served after wake", publicUrl);
+    assert.equal(wakeCalls, 1, publicUrl + " must wake the same provider machine");
+    assert.equal(readinessCalls, 1, publicUrl + " must wait for Backend readiness");
+    assert.equal(originCalls, 2, publicUrl + " must retry the original safe read once");
+  }
+});
+
 test("public API hides readiness and metrics while preserving liveness", async (t) => {
   restoreFetch(t);
   let fetches = 0;
