@@ -277,6 +277,14 @@ test("every public hostname enters the same InstaBox wake path on a genuine orig
           runtime: { ready: true },
         });
       }
+      if (url === "https://api.instabox.sh/v1/machines/m_test123") {
+        return Response.json({
+          id: "m_test123",
+          state: "running",
+          desiredState: "running",
+          runtime: { ready: true },
+        });
+      }
       if (url === apiOrigin + "/internal/edge/recovery-ready") {
         readinessCalls += 1;
         return Response.json({ ok: true, ready: true, service: "testagram-api" });
