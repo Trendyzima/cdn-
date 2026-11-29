@@ -72,22 +72,24 @@ class CanonicalHostRoutingGuardsTest(unittest.TestCase):
         self.assertIn("API_ORIGIN and APEX_ORIGIN must use the same exact selected-machine 8443 Caddy origin", WORKFLOW)
         self.assertIn("CDN_ORIGIN must use the separate exact selected-machine 8081 Go CDN origin", WORKFLOW)
 
-    def test_api_edge_route_transfer_requires_exact_owner_and_separate_approval(self):
+    def test_canonical_backend_api_edge_route_is_required_and_preserved(self):
         self.assertIn('select(.pattern=="api.testagram.site/*")', WORKFLOW)
         self.assertIn('[[ "$api_edge_script" == "testagram-api-edge" && -n "$api_edge_id" ]]', WORKFLOW)
-        self.assertIn('[[ "$CONFIRM_LEGACY_API_ROUTE_TRANSFER" == "true" ]]', WORKFLOW)
-        self.assertIn('legacy_api_route_id=$legacy_api_route_id', WORKFLOW)
-        self.assertIn("steps.preflight.outputs.legacy_api_route_id != ''", WORKFLOW)
+        self.assertIn('[[ "$api_edge_route_count" == "1" ]]', WORKFLOW)
+        self.assertIn('canonical_api_edge_route_id=$api_edge_id', WORKFLOW)
+        self.assertIn("will preserve it throughout CDN custom-domain reconciliation", WORKFLOW)
+        self.assertNotIn("CONFIRM_LEGACY_API_ROUTE_TRANSFER", WORKFLOW)
+        self.assertNotIn("detach_legacy_api_route", WORKFLOW)
+        self.assertNotIn('DELETE "$API/zones/$zone_id/workers/routes/$route_id"', WORKFLOW)
 
-    def test_api_edge_route_delete_rechecks_exact_route_identity_and_verifies_absence(self):
-        self.assertIn('route_id="${{ steps.preflight.outputs.legacy_api_route_id }}"', WORKFLOW)
+    def test_canonical_api_edge_route_is_reverified_after_cdn_deployment(self):
+        self.assertIn('steps.preflight.outputs.canonical_api_edge_route_id', WORKFLOW)
         self.assertIn('.id == $id and .pattern == "api.testagram.site/*" and .script == "testagram-api-edge"', WORKFLOW)
-        self.assertIn('DELETE "$API/zones/$zone_id/workers/routes/$route_id"', WORKFLOW)
-        self.assertIn("Verified only the approved api.testagram.site/* route owned by testagram-api-edge was removed", WORKFLOW)
+        self.assertIn("Verified the canonical Backend API edge route remains in front of the CDN custom domain", WORKFLOW)
 
     def test_api_route_cutover_failure_rolls_forward_to_native_gateway(self):
-        self.assertIn("steps.preflight.outputs.legacy_api_route_id != ''", WORKFLOW)
-        self.assertIn("steps.detach_legacy_api_route.outcome != 'skipped'", WORKFLOW)
+        self.assertIn("steps.preflight.outputs.legacy_api_domain_id != ''", WORKFLOW)
+        self.assertNotIn("steps.detach_legacy_api_route.outcome", WORKFLOW)
         self.assertIn("attach the native gateway after the failed cutover", WORKFLOW)
 
 
