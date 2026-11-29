@@ -43,6 +43,20 @@ class CanonicalHostRoutingGuardsTest(unittest.TestCase):
         self.assertIn('{"pattern":"testagram.site/.well-known/webfinger*","script":"testagram-web"}', WORKFLOW)
         self.assertIn("Restored and verified the exact legacy WebFinger-to-testagram-web route", WORKFLOW)
 
+    def test_apex_origin_preflight_requires_explicit_g3_disabled_responses(self):
+        self.assertIn('federation_disabled_body="Federation is disabled until locked G3 protocol acceptance passes."', WORKFLOW)
+        self.assertIn('assert_federation_disabled "NodeInfo discovery"', WORKFLOW)
+        self.assertIn('assert_federation_disabled "WebFinger discovery"', WORKFLOW)
+        self.assertIn('assert_federation_disabled "ActivityPub actor"', WORKFLOW)
+        self.assertIn('[[ "$status" != "503" ]] || ! grep -Fqx "$federation_disabled_body" "$body"', WORKFLOW)
+
+    def test_public_cutover_verification_keeps_federation_g3_gated(self):
+        self.assertIn('Public NodeInfo, WebFinger and ActivityPub actor routes are confirmed fail-closed pending G3 protocol acceptance.', WORKFLOW)
+        self.assertIn('Public apex NodeInfo did not preserve the expected G3 fail-closed response', WORKFLOW)
+        self.assertIn('Public apex WebFinger did not preserve the expected G3 fail-closed response', WORKFLOW)
+        self.assertIn('Public apex actor route did not preserve the expected G3 fail-closed response', WORKFLOW)
+        self.assertNotIn('WebFinger reaches Federation.', WORKFLOW)
+
     def test_workflow_does_not_delete_other_routes_or_dns(self):
         self.assertNotIn('DELETE "$API/zones/$zone_id/workers/routes/"', WORKFLOW)
         self.assertNotIn('DELETE "$API/zones/$zone_id/dns_records/"', WORKFLOW)
