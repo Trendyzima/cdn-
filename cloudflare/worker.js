@@ -225,8 +225,13 @@ const ORIGIN_GATEWAY_FAILURE_STATUSES = new Set([
 ]);
 
 function isOriginGatewayFailure(response) {
+  const service = response.headers.get("x-testagram-service");
+  // These are known application responses, not an asleep/unreachable origin.
+  // In particular, federation stays deliberately fail-closed until G3 passes;
+  // remote peers receiving that 503 must not keep waking an otherwise healthy box.
   return ORIGIN_GATEWAY_FAILURE_STATUSES.has(response.status) &&
-    response.headers.get("x-testagram-service") !== "testagram-api";
+    service !== "testagram-api" &&
+    service !== "testagram-federation-disabled";
 }
 
 async function providerJson(response) {
@@ -475,6 +480,64 @@ async function waitForApplicationReadiness(env, retryAfter = null) {
   return { ready: false, retryAfter: retryAfter ?? 5 };
 }
 
+async function waitForTargetOriginReadiness(env, publicHost, retryAfter = null) {
+  const checks = {
+    "media.testagram.site": {
+      variable: "CDN_ORIGIN",
+      path: "/healthz",
+      service: "testagram-cdn",
+    },
+    "testagram.site": {
+      variable: "APEX_ORIGIN",
+      path: "/_testagram/edge-health",
+      service: "testagram-apex-edge",
+    },
+    "www.testagram.site": {
+      variable: "APEX_ORIGIN",
+      path: "/healthz",
+      forwardedHost: "www.testagram.site",
+    },
+  };
+  const check = checks[publicHost];
+  if (!check) return { ready: true, retryAfter: null };
+
+  let readinessUrl;
+  try {
+    const origin = configuredOrigin(env[check.variable], publicHost);
+    readinessUrl = new URL(check.path, origin);
+  } catch {
+    return { ready: false, retryAfter };
+  }
+
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    try {
+      const headers = { Accept: "application/json", "Cache-Control": "no-store" };
+      if (check.forwardedHost) headers["X-Forwarded-Host"] = check.forwardedHost;
+      const response = await fetch(readinessUrl.toString(), {
+        method: "GET",
+        headers,
+      });
+      if (response.status === 200) {
+        if (!check.service) return { ready: true, retryAfter: null };
+        const body = await providerJson(response);
+        if (body?.ok === true && body?.service === check.service) {
+          return { ready: true, retryAfter: null };
+        }
+        return { ready: false, retryAfter };
+      }
+      if ([400, 401, 403, 404, 405].includes(response.status)) {
+        try { await response.body?.cancel(); } catch {}
+        return { ready: false, retryAfter };
+      }
+      try { await response.body?.cancel(); } catch {}
+    } catch {
+      // The service may still be starting after the provider VM resumed.
+    }
+    if (attempt < 19) await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  return { ready: false, retryAfter: retryAfter ?? 5 };
+}
+
 function applicationReadyRetry(request) {
   const response = json({
     ok: false,
@@ -638,6 +701,21 @@ export default {
           await completeLifecycleRecovery(env, String(env.MACHINE_ID || "").trim(), provider.leaseId, false).catch(() => {});
         }
         return recoveryUnavailable("application_not_ready", application.retryAfter, request);
+      }
+
+      // API/PostgreSQL readiness alone is not enough for media, frontend or
+      // apex traffic. Wait for the exact public service that received the
+      // original request before replaying a safe read.
+      const targetApplication = await waitForTargetOriginReadiness(
+        env,
+        incoming.hostname.toLowerCase(),
+        provider.retryAfter,
+      );
+      if (!targetApplication.ready) {
+        if (provider.leaseId) {
+          await completeLifecycleRecovery(env, String(env.MACHINE_ID || "").trim(), provider.leaseId, false).catch(() => {});
+        }
+        return recoveryUnavailable("target_service_not_ready", targetApplication.retryAfter, request);
       }
 
       try {

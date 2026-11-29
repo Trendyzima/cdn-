@@ -256,18 +256,19 @@ test("apex ordinary web paths preserve Caddy's canonical redirect to www", async
 test("every public hostname enters the same InstaBox wake path on a genuine origin outage", async (t) => {
   restoreFetch(t);
   const cases = [
-    ["https://api.testagram.site/api/social/feed", apiOrigin],
-    ["https://media.testagram.site/media/avatar/1", cdnOrigin],
-    ["https://testagram.site/.well-known/nodeinfo", apexOrigin],
-    ["https://www.testagram.site/", apexOrigin],
+    ["https://api.testagram.site/api/social/feed", apiOrigin, null],
+    ["https://media.testagram.site/media/avatar/1", cdnOrigin, { path: "/healthz", service: "testagram-cdn" }],
+    ["https://testagram.site/.well-known/nodeinfo", apexOrigin, { path: "/_testagram/edge-health", service: "testagram-apex-edge" }],
+    ["https://www.testagram.site/", apexOrigin, { path: "/healthz", forwardedHost: "www.testagram.site" }],
   ];
 
-  for (const [publicUrl, expectedOrigin] of cases) {
+  for (const [publicUrl, expectedOrigin, targetCheck] of cases) {
     let wakeCalls = 0;
     let readinessCalls = 0;
+    let targetReadinessCalls = 0;
     let originCalls = 0;
     const seenUrls = [];
-    globalThis.fetch = async (request) => {
+    globalThis.fetch = async (request, init) => {
       const url = typeof request === "string" ? request : request.url;
       seenUrls.push(url);
       if (url === "https://api.instabox.sh/v1/machines/m_test123/wake") {
@@ -291,6 +292,16 @@ test("every public hostname enters the same InstaBox wake path on a genuine orig
         readinessCalls += 1;
         return Response.json({ ok: true, ready: true, service: "testagram-api" });
       }
+      if (targetCheck && url === expectedOrigin + targetCheck.path) {
+        targetReadinessCalls += 1;
+        if (targetCheck.forwardedHost) {
+          assert.equal(new Headers(init?.headers).get("x-forwarded-host"), targetCheck.forwardedHost);
+        }
+        if (targetCheck.service) {
+          return Response.json({ ok: true, service: targetCheck.service });
+        }
+        return new Response("frontend ready", { status: 200 });
+      }
       if (url.startsWith(expectedOrigin)) {
         originCalls += 1;
         if (originCalls === 1) return new Response("origin is waking", { status: 503 });
@@ -306,9 +317,74 @@ test("every public hostname enters the same InstaBox wake path on a genuine orig
     assert.equal(response.status, 200, publicUrl + " calls=" + seenUrls.join(" | "));
     assert.equal(await response.text(), "served after wake", publicUrl);
     assert.equal(wakeCalls, 1, publicUrl + " must wake the same provider machine");
-    assert.equal(readinessCalls, 1, publicUrl + " must wait for Backend readiness");
+    assert.equal(readinessCalls, 1, publicUrl + " must wait for Backend/PostgreSQL readiness");
+    assert.equal(targetReadinessCalls, targetCheck ? 1 : 0, publicUrl + " must verify the target service");
     assert.equal(originCalls, 2, publicUrl + " must retry the original safe read once");
   }
+});
+
+test("does not wake an already-running machine for the deliberate federation-disabled 503", async (t) => {
+  restoreFetch(t);
+  let fetchCalls = 0;
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    return new Response("Federation is disabled until G3 acceptance passes.", {
+      status: 503,
+      headers: { "x-testagram-service": "testagram-federation-disabled" },
+    });
+  };
+
+  const response = await worker.fetch(
+    new Request("https://testagram.site/.well-known/webfinger?resource=acct%3Atest%40testagram.site"),
+    env({ MACHINE_ID: "m_test123", INSTABOX_API_KEY: "ci-test-key" }),
+  );
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("x-testagram-service"), "testagram-federation-disabled");
+  assert.equal(fetchCalls, 1, "only the original origin fetch occurs; no provider wake or readiness call");
+});
+
+test("does not replay a media request until the media service itself is ready", async (t) => {
+  restoreFetch(t);
+  let wakeCalls = 0;
+  let apiReadinessCalls = 0;
+  let targetReadinessCalls = 0;
+  let originCalls = 0;
+  globalThis.fetch = async (request) => {
+    const url = typeof request === "string" ? request : request.url;
+    if (url === "https://api.instabox.sh/v1/machines/m_test123/wake") {
+      wakeCalls += 1;
+      return Response.json({
+        id: "m_test123",
+        state: "running",
+        desiredState: "running",
+        runtime: { ready: true },
+      });
+    }
+    if (url === apiOrigin + "/internal/edge/recovery-ready") {
+      apiReadinessCalls += 1;
+      return Response.json({ ok: true, ready: true, service: "testagram-api" });
+    }
+    if (url === cdnOrigin + "/healthz") {
+      targetReadinessCalls += 1;
+      return new Response("media service route missing", { status: 404 });
+    }
+    if (url.startsWith(cdnOrigin)) {
+      originCalls += 1;
+      return new Response("origin asleep", { status: 503 });
+    }
+    throw new Error("unexpected fetch: " + url);
+  };
+
+  const response = await worker.fetch(
+    new Request("https://media.testagram.site/media/avatar/1"),
+    env({ MACHINE_ID: "m_test123", INSTABOX_API_KEY: "ci-test-key" }),
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "target_service_not_ready");
+  assert.equal(wakeCalls, 1);
+  assert.equal(apiReadinessCalls, 1);
+  assert.equal(targetReadinessCalls, 1);
+  assert.equal(originCalls, 1, "original media request is not replayed before CDN readiness");
 });
 
 test("public API hides readiness and metrics while preserving liveness", async (t) => {
