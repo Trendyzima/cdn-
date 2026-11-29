@@ -1,0 +1,368 @@
+openapi: 3.1.0
+info:
+  title: Testagram Go CDN API
+  version: "1.0.0"
+  description: |
+    Canonical Testagram media delivery and edge routing contract. Backend remains
+    the sole authority for media ownership, visibility and viewer authorization.
+    CDN transports bytes, applies bounded caching and forwards viewer-bound
+    authorization to the trusted Backend origin. This contract does not enable
+    legacy TV playback or media URL minting.
+servers:
+  - url: https://media.testagram.site
+    description: Public Testagram media origin
+paths:
+  /healthz:
+    get:
+      operationId: cdnLiveness
+      summary: Public service identity and liveness
+      security: []
+      responses:
+        '200':
+          description: CDN process is alive
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, service]
+                properties:
+                  ok: { type: boolean, const: true }
+                  service: { type: string, const: testagram-cdn }
+  /route:
+    get:
+      operationId: selectEdge
+      summary: Select a deterministic configured edge
+      security: []
+      parameters:
+        - in: query
+          name: key
+          required: false
+          schema: { type: string, maxLength: 2048 }
+          description: Stable caller-supplied routing key; remote address is used when omitted.
+      responses:
+        '200':
+          description: Selected edge from the configured edge pool
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [node_id, edge, index]
+                properties:
+                  node_id: { type: string }
+                  edge: { type: string, format: uri }
+                  index: { type: integer, minimum: 0 }
+        '503': { description: Edge routing is not configured }
+  /api/cache/purge:
+    post:
+      operationId: purgeCachedMedia
+      summary: Purge one canonical media cache key or clear the local cache
+      security:
+        - PurgeBearer: []
+      parameters:
+        - in: query
+          name: path
+          required: false
+          schema: { type: string, maxLength: 2048 }
+          description: Canonical object key. Omit to clear the local cache.
+      responses:
+        '204': { description: Cache entry or local cache cleared }
+        '400': { description: Invalid media key }
+        '401': { description: Missing or invalid purge credential }
+        '404': { description: Requested cache entry not present }
+    delete:
+      operationId: purgeCachedMediaDelete
+      summary: Delete a canonical media cache entry or clear the local cache
+      security:
+        - PurgeBearer: []
+      parameters:
+        - in: query
+          name: path
+          required: false
+          schema: { type: string, maxLength: 2048 }
+      responses:
+        '204': { description: Cache entry or local cache cleared }
+        '400': { description: Invalid media key }
+        '401': { description: Missing or invalid purge credential }
+        '404': { description: Requested cache entry not present }
+  /v1/:
+    get:
+      operationId: deliverCanonicalMedia
+      summary: Deliver canonical media object bytes
+      description: |
+        Prefix route: the remaining path is the canonical media object key.
+        GET and HEAD are supported. Public cache misses are classified by the
+        trusted Backend origin. Private requests must carry the Backend-issued
+        viewer Authorization assertion; those requests bypass shared cache and
+        are returned private, no-store. Range and conditional request headers
+        are forwarded to the origin.
+      x-testagram-path-prefix: true
+      security: []
+      parameters:
+        - in: header
+          name: Authorization
+          required: false
+          schema: { type: string, maxLength: 8192 }
+          description: Optional Backend-issued viewer-bound media assertion; never a CDN user login token.
+        - in: header
+          name: Range
+          required: false
+          schema: { type: string, maxLength: 256 }
+        - in: header
+          name: If-Range
+          required: false
+          schema: { type: string, maxLength: 512 }
+        - in: header
+          name: If-None-Match
+          required: false
+          schema: { type: string, maxLength: 512 }
+        - in: header
+          name: If-Modified-Since
+          required: false
+          schema: { type: string, maxLength: 128 }
+      responses:
+        '200': { description: Media bytes }
+        '206': { description: Requested byte range }
+        '304': { description: Conditional response has not changed }
+        '400': { description: Invalid object path or authorization header }
+        '401': { description: Viewer authorization rejected }
+        '403': { description: Backend origin denied access or did not classify visibility }
+        '404': { description: Object not found or revoked }
+        '413': { description: Object exceeds the configured private-media limit }
+        '416': { description: Requested range is invalid or unsatisfiable }
+        '502': { description: Trusted origin unavailable }
+        '503': { description: Trusted origin authentication is not configured }
+    head:
+      operationId: inspectCanonicalMedia
+      summary: Read canonical media metadata without a response body
+      description: Same authorization and cache rules as GET; HEAD preserves origin metadata and range semantics.
+      x-testagram-path-prefix: true
+      security: []
+      parameters:
+        - in: header
+          name: Authorization
+          required: false
+          schema: { type: string, maxLength: 8192 }
+        - in: header
+          name: Range
+          required: false
+          schema: { type: string, maxLength: 256 }
+      responses:
+        '200': { description: Media metadata }
+        '206': { description: Partial media metadata }
+        '304': { description: Conditional response has not changed }
+        '400': { description: Invalid request }
+        '401': { description: Viewer authorization rejected }
+        '403': { description: Backend origin denied access }
+        '404': { description: Object not found or revoked }
+        '416': { description: Requested range is invalid or unsatisfiable }
+        '502': { description: Trusted origin unavailable }
+  /v1/tv/:
+    get:
+      operationId: disabledTVAsset
+      summary: Reserved TV playback prefix (currently disabled)
+      description: Prefix route intentionally returns 503 until the Backend playback grant and HLS child-resource contract is implemented and accepted.
+      x-testagram-path-prefix: true
+      responses:
+        '503': { description: TV playback is not enabled }
+  /v1/media/url:
+    get:
+      operationId: retiredMediaURLHelper
+      summary: Retired media URL minting helper
+      description: Caller-supplied paths and visibility flags cannot mint authorization. Use a Backend-authorized media URL.
+      responses:
+        '410': { description: URL issuance is permanently disabled }
+  /api/media/url:
+    get:
+      operationId: retiredLegacyMediaURLHelper
+      summary: Retired legacy media URL minting helper
+      responses:
+        '410': { description: URL issuance is permanently disabled }
+  /media/:
+    get:
+      operationId: legacyMediaAlias
+      summary: Backward-compatible media alias
+      description: Prefix alias normalized to /v1/{object-key}; identical authorization, cache and range behavior.
+      x-testagram-path-prefix: true
+      responses:
+        '200': { description: Media bytes }
+        '206': { description: Requested byte range }
+        '401': { description: Viewer authorization rejected }
+        '403': { description: Backend origin denied access }
+        '404': { description: Object not found or revoked }
+        '502': { description: Trusted origin unavailable }
+    head:
+      operationId: legacyMediaAliasHead
+      summary: Backward-compatible media alias metadata
+      x-testagram-path-prefix: true
+      responses:
+        '200': { description: Media metadata }
+        '401': { description: Viewer authorization rejected }
+        '403': { description: Backend origin denied access }
+        '404': { description: Object not found or revoked }
+  /users/:
+    get:
+      operationId: legacyUsersMediaAlias
+      summary: Legacy users media path alias
+      description: Prefix alias normalized to /v1/{object-key}.
+      x-testagram-path-prefix: true
+      responses:
+        '200': { description: Media bytes }
+        '206': { description: Requested byte range }
+        '401': { description: Viewer authorization rejected }
+        '403': { description: Backend origin denied access }
+        '404': { description: Object not found or revoked }
+    head:
+      operationId: legacyUsersMediaAliasHead
+      summary: Legacy users media metadata alias
+      x-testagram-path-prefix: true
+      responses:
+        '200': { description: Media metadata }
+        '401': { description: Viewer authorization rejected }
+        '404': { description: Object not found or revoked }
+  /profiles/:
+    get:
+      operationId: legacyProfilesMediaAlias
+      summary: Legacy profiles media path alias
+      x-testagram-path-prefix: true
+      responses:
+        '200': { description: Media bytes }
+        '206': { description: Requested byte range }
+        '401': { description: Viewer authorization rejected }
+        '403': { description: Backend origin denied access }
+        '404': { description: Object not found or revoked }
+    head:
+      operationId: legacyProfilesMediaAliasHead
+      summary: Legacy profiles media metadata alias
+      x-testagram-path-prefix: true
+      responses:
+        '200': { description: Media metadata }
+        '401': { description: Viewer authorization rejected }
+        '404': { description: Object not found or revoked }
+  /uploads/:
+    get:
+      operationId: legacyUploadsMediaAlias
+      summary: Legacy uploads media path alias
+      x-testagram-path-prefix: true
+      responses:
+        '200': { description: Media bytes }
+        '206': { description: Requested byte range }
+        '401': { description: Viewer authorization rejected }
+        '403': { description: Backend origin denied access }
+        '404': { description: Object not found or revoked }
+    head:
+      operationId: legacyUploadsMediaAliasHead
+      summary: Legacy uploads media metadata alias
+      x-testagram-path-prefix: true
+      responses:
+        '200': { description: Media metadata }
+        '401': { description: Viewer authorization rejected }
+        '404': { description: Object not found or revoked }
+  /avatars/:
+    get:
+      operationId: legacyAvatarsMediaAlias
+      summary: Legacy avatars media path alias
+      x-testagram-path-prefix: true
+      responses:
+        '200': { description: Media bytes }
+        '206': { description: Requested byte range }
+        '401': { description: Viewer authorization rejected }
+        '403': { description: Backend origin denied access }
+        '404': { description: Object not found or revoked }
+    head:
+      operationId: legacyAvatarsMediaAliasHead
+      summary: Legacy avatars media metadata alias
+      x-testagram-path-prefix: true
+      responses:
+        '200': { description: Media metadata }
+        '401': { description: Viewer authorization rejected }
+        '404': { description: Object not found or revoked }
+  /covers/:
+    get:
+      operationId: legacyCoversMediaAlias
+      summary: Legacy covers media path alias
+      x-testagram-path-prefix: true
+      responses:
+        '200': { description: Media bytes }
+        '206': { description: Requested byte range }
+        '401': { description: Viewer authorization rejected }
+        '403': { description: Backend origin denied access }
+        '404': { description: Object not found or revoked }
+    head:
+      operationId: legacyCoversMediaAliasHead
+      summary: Legacy covers media metadata alias
+      x-testagram-path-prefix: true
+      responses:
+        '200': { description: Media metadata }
+        '401': { description: Viewer authorization rejected }
+        '404': { description: Object not found or revoked }
+  /photos/:
+    get:
+      operationId: legacyPhotosMediaAlias
+      summary: Legacy photos media path alias
+      x-testagram-path-prefix: true
+      responses:
+        '200': { description: Media bytes }
+        '206': { description: Requested byte range }
+        '401': { description: Viewer authorization rejected }
+        '403': { description: Backend origin denied access }
+        '404': { description: Object not found or revoked }
+    head:
+      operationId: legacyPhotosMediaAliasHead
+      summary: Legacy photos media metadata alias
+      x-testagram-path-prefix: true
+      responses:
+        '200': { description: Media metadata }
+        '401': { description: Viewer authorization rejected }
+        '404': { description: Object not found or revoked }
+  /videos/:
+    get:
+      operationId: legacyVideosMediaAlias
+      summary: Legacy videos media path alias
+      x-testagram-path-prefix: true
+      responses:
+        '200': { description: Media bytes }
+        '206': { description: Requested byte range }
+        '401': { description: Viewer authorization rejected }
+        '403': { description: Backend origin denied access }
+        '404': { description: Object not found or revoked }
+    head:
+      operationId: legacyVideosMediaAliasHead
+      summary: Legacy videos media metadata alias
+      x-testagram-path-prefix: true
+      responses:
+        '200': { description: Media metadata }
+        '401': { description: Viewer authorization rejected }
+        '404': { description: Object not found or revoked }
+  /readyz:
+    get:
+      operationId: cdnReadiness
+      summary: Internal dependency-aware CDN readiness
+      description: Docker-private listener only. Requires configured trusted Backend origin and origin authentication. Never expose publicly.
+      servers:
+        - url: http://cdn:8082
+          description: Docker-private listener only
+      security: []
+      responses:
+        '200': { description: Trusted origin configuration is ready }
+        '503': { description: Trusted origin or authentication is not configured }
+  /metrics:
+    get:
+      operationId: cdnMetrics
+      summary: Internal Prometheus metrics
+      servers:
+        - url: http://cdn:8082
+          description: Docker-private listener only
+      security: []
+      responses:
+        '200':
+          description: Prometheus text exposition format
+          content:
+            text/plain:
+              schema: { type: string }
+components:
+  securitySchemes:
+    PurgeBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: Dedicated PURGE_TOKEN; never use Backend user or service tokens.
