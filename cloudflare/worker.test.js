@@ -268,7 +268,7 @@ test("every public hostname enters the same InstaBox wake path on a genuine orig
     let targetReadinessCalls = 0;
     let originCalls = 0;
     const seenUrls = [];
-    globalThis.fetch = async (request) => {
+    globalThis.fetch = async (request, init) => {
       const url = typeof request === "string" ? request : request.url;
       seenUrls.push(url);
       if (url === "https://api.instabox.sh/v1/machines/m_test123/wake") {
@@ -295,7 +295,7 @@ test("every public hostname enters the same InstaBox wake path on a genuine orig
       if (targetCheck && url === expectedOrigin + targetCheck.path) {
         targetReadinessCalls += 1;
         if (targetCheck.forwardedHost) {
-          assert.equal(request.headers.get("x-forwarded-host"), targetCheck.forwardedHost);
+          assert.equal(new Headers(init?.headers).get("x-forwarded-host"), targetCheck.forwardedHost);
         }
         if (targetCheck.service) {
           return Response.json({ ok: true, service: targetCheck.service });
@@ -325,9 +325,9 @@ test("every public hostname enters the same InstaBox wake path on a genuine orig
 
 test("does not wake an already-running machine for the deliberate federation-disabled 503", async (t) => {
   restoreFetch(t);
-  let wakeCalls = 0;
+  let fetchCalls = 0;
   globalThis.fetch = async () => {
-    wakeCalls += 1;
+    fetchCalls += 1;
     return new Response("Federation is disabled until G3 acceptance passes.", {
       status: 503,
       headers: { "x-testagram-service": "testagram-federation-disabled" },
@@ -340,7 +340,7 @@ test("does not wake an already-running machine for the deliberate federation-dis
   );
   assert.equal(response.status, 503);
   assert.equal(response.headers.get("x-testagram-service"), "testagram-federation-disabled");
-  assert.equal(wakeCalls, 1, "only the original origin fetch occurs; no provider wake or readiness call");
+  assert.equal(fetchCalls, 1, "only the original origin fetch occurs; no provider wake or readiness call");
 });
 
 test("does not replay a media request until the media service itself is ready", async (t) => {
