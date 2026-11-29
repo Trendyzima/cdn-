@@ -475,8 +475,12 @@ async function waitForApplicationReadiness(env, retryAfter = null) {
   return { ready: false, retryAfter: retryAfter ?? 5 };
 }
 
-function loginRetryReady(request) {
-  const response = json({ ok: false, error: "application_ready_retry_required" }, 503);
+function applicationReadyRetry(request) {
+  const response = json({
+    ok: false,
+    error: "application_ready_retry_required",
+    message: "Testagram is awake and ready. Check the result before repeating this action.",
+  }, 503);
   const headers = new Headers(response.headers);
   headers.set("retry-after", "1");
   headers.set("x-testagram-recovery", "ready");
@@ -643,10 +647,10 @@ export default {
       }
 
       if (!replaySafe) {
-        if (request.method === "POST" && incoming.pathname === "/api/auth/login") {
-          return loginRetryReady(request);
-        }
-        return recoveryUnavailable("machine_awake_retry_required", null, request);
+        // The machine and application are ready, but an ambiguous original
+        // mutation must never be replayed by the edge. Return a distinct ready
+        // signal so every client can reconcile or ask the user to retry.
+        return applicationReadyRetry(request);
       }
 
       try {
