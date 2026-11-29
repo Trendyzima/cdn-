@@ -86,7 +86,7 @@ class CanonicalHostRoutingGuardsTest(unittest.TestCase):
         self.assertIn("no cron triggers or periodic machine keepalive", WORKFLOW)
         self.assertIn("[triggers]", WRANGLER)
         self.assertIn("crons = []", WRANGLER)
-        self.assertNotIn("async scheduled(", WORKER)
+        self.assertNotIn("scheduled(", WORKER)
 
     def test_canonical_api_edge_route_is_reverified_after_cdn_deployment(self):
         self.assertIn('steps.preflight.outputs.canonical_api_edge_route_id', WORKFLOW)
