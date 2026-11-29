@@ -738,6 +738,18 @@ jobs:
           set -euo pipefail
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
+          # The source has no scheduled handler or cron trigger. The deployed
+          # Worker must not retain the stale */5 cron observed in the prior
+          # production inventory; no timer may be used as a machine keepalive.
+          schedules="$(curl --retry 2 --retry-all-errors -fsS \
+            "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/workers/scripts/testagram-cdn/schedules" \
+            -H "Authorization: Bearer $CF_API_TOKEN")"
+          jq -e '.success == true and ((.result // []) | length == 0)' <<<"$schedules" >/dev/null || {
+            echo "::error::Canonical CDN Worker still has scheduled triggers; remove stale cron schedules. InstaBox recovery must be event-driven, never a periodic keepalive."
+            jq -c '.result // .' <<<"$schedules"
+            exit 1
+          }
+          echo "Verified canonical CDN Worker has no cron triggers or periodic machine keepalive."
           check_public_federation() {
             local dir="$1" expected="Federation is disabled until locked G3 protocol acceptance passes."
             local status
