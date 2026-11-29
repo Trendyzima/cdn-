@@ -11,6 +11,7 @@ info:
 servers:
   - url: https://media.testagram.site
     description: Public Testagram media origin
+security: []
 paths:
   /healthz:
     get:
