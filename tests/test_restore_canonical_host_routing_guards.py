@@ -80,6 +80,13 @@ class CanonicalHostRoutingGuardsTest(unittest.TestCase):
         self.assertNotIn("CONFIRM_LEGACY_API_ROUTE_TRANSFER", WORKFLOW)
         self.assertNotIn("detach_legacy_api_route", WORKFLOW)
 
+    def test_post_deploy_verifies_no_stale_cdn_cron_keepalive(self):
+        self.assertIn("/workers/scripts/testagram-cdn/schedules", WORKFLOW)
+        self.assertIn("((.result // []) | length == 0)", WORKFLOW)
+        self.assertIn("no cron triggers or periodic machine keepalive", WORKFLOW)
+        self.assertNotIn("[triggers]", WRANGLER)
+        self.assertNotIn("async scheduled(", WORKER)
+
     def test_canonical_api_edge_route_is_reverified_after_cdn_deployment(self):
         self.assertIn('steps.preflight.outputs.canonical_api_edge_route_id', WORKFLOW)
         self.assertIn('.id == $id and .pattern == "api.testagram.site/*" and .script == "testagram-api-edge"', WORKFLOW)
