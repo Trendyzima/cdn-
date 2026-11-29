@@ -33,11 +33,20 @@ jobs:
 
           # Require a pre-provisioned, known-good private object and the same
           # Backend assertion key. Never treat a missing object (404) as proof
-          # that anonymous access was denied.
-          : "${CDN_MEDIA_ASSERTION_SECRET:?CDN_MEDIA_ASSERTION_SECRET secret is required}"
-          : "${MEDIA_SMOKE_OWNER_ID:?MEDIA_SMOKE_OWNER_ID repository variable is required}"
-          : "${MEDIA_SMOKE_VIEWER_ID:?MEDIA_SMOKE_VIEWER_ID repository variable is required}"
-          : "${MEDIA_SMOKE_OBJECT_KEY:?MEDIA_SMOKE_OBJECT_KEY repository variable is required}"
+          # that anonymous access was denied. Until the fixture is configured,
+          # report NOT ARMED rather than a misleading PASS or a noisy failure.
+          if [[ -z "${CDN_MEDIA_ASSERTION_SECRET:-}" ||
+                -z "${MEDIA_SMOKE_OWNER_ID:-}" ||
+                -z "${MEDIA_SMOKE_VIEWER_ID:-}" ||
+                -z "${MEDIA_SMOKE_OBJECT_KEY:-}" ]]; then
+            {
+              echo "## Testagram media production contract"
+              echo "- Result: NOT ARMED"
+              echo "- Required configuration: CDN_MEDIA_ASSERTION_SECRET secret and MEDIA_SMOKE_OWNER_ID, MEDIA_SMOKE_VIEWER_ID, MEDIA_SMOKE_OBJECT_KEY repository variables"
+              echo "- No authorization claim was made; the private-object control was not run"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
 
           python3 - <<'PY' > "$tmp/viewer-assertion"
           import base64, hashlib, hmac, json, os, re, secrets, time
