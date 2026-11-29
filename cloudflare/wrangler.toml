@@ -45,3 +45,9 @@ class_name = "RecoveryCoordinator"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RecoveryCoordinator"]
+
+# Explicit empty schedules remove the stale */5 trigger found in the deployed
+# Worker inventory. Recovery is event-driven; periodic machine keepalives are
+# forbidden. An omitted triggers section would leave old schedules in place.
+[triggers]
+crons = []
