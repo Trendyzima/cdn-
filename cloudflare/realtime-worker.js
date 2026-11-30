@@ -189,7 +189,7 @@ export class RealtimeRoom {
 
   async fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname === "/connect" && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+    if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
       let claims;
       try {
         claims = JSON.parse(request.headers.get("x-testagram-realtime-claims") || "null");
@@ -398,9 +398,8 @@ export default {
       room_id: roomId,
       expires_at: claims.exp,
     }));
-    return stub.fetch(new Request("https://realtime-room/connect", {
-      method: "GET",
-      headers: connectHeaders,
-    }));
+    const connectRequest = new Request(request);
+    for (const [name, value] of connectHeaders) connectRequest.headers.set(name, value);
+    return stub.fetch(connectRequest);
   },
 };
