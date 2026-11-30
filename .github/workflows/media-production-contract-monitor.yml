@@ -32,8 +32,8 @@ jobs:
           access_token=""
           trap '
             if [[ -n "$access_token" ]]; then
-              curl -sS --connect-timeout 5 --max-time 10 -o /dev/null \
-                -X POST -H "Authorization: Bearer $access_token" \
+              curl -sS --connect-timeout 5 --max-time 10 -o /dev/null \\
+                -X POST -H "Authorization: Bearer $access_token" \\
                 "$api/api/auth/logout" || true
             fi
             rm -rf "$tmp"
@@ -43,26 +43,19 @@ jobs:
           # the dedicated smoke account and checking its canonical private
           # media ownership/state. Never copy the assertion signing secret
           # into CDN CI or mint viewer assertions in this workflow.
-          if [[ -z "${MEDIA_SMOKE_EMAIL:-}" ||
-                -z "${MEDIA_SMOKE_PASSWORD:-}" ||
-                -z "${MEDIA_SMOKE_OBJECT_KEY:-}" ]]; then
-            {
-              echo "## Testagram media production contract"
-              echo "- Result: NOT ARMED"
-              echo "- Required configuration: MEDIA_SMOKE_EMAIL and MEDIA_SMOKE_PASSWORD repository secrets, plus MEDIA_SMOKE_OBJECT_KEY repository variable"
-              echo "- No authorization claim was made; the private-object control was not run"
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
+          # Missing smoke configuration is an acceptance failure, not a
+          # successful "not armed" run. This prevents a green monitor from
+          # being mistaken for proof of the private authorization contract.
+          bash scripts/require-media-smoke-config.sh
           if [[ ! "$MEDIA_SMOKE_OBJECT_KEY" =~ ^users/[A-Za-z0-9._-]{1,128}/[a-f0-9]{32}$ ]]; then
             echo "MEDIA_SMOKE_OBJECT_KEY must be a canonical owner-scoped media key" >&2
             exit 1
           fi
 
-          login_status="$(curl -sS --connect-timeout 5 --max-time 20 \
-            -H 'Content-Type: application/json' \
-            -o "$tmp/login.json" -w '%{http_code}' \
-            -d "$(jq -n --arg email "$MEDIA_SMOKE_EMAIL" --arg password "$MEDIA_SMOKE_PASSWORD" '{email:$email,password:$password}')" \
+          login_status="$(curl -sS --connect-timeout 5 --max-time 20 \\
+            -H 'Content-Type: application/json' \\
+            -o "$tmp/login.json" -w '%{http_code}' \\
+            -d "$(jq -n --arg email "$MEDIA_SMOKE_EMAIL" --arg password "$MEDIA_SMOKE_PASSWORD" '{email:$email,password:$password}')" \\
             "$api/api/auth/login" || true)"
           if [[ "$login_status" != "200" ]]; then
             echo "Native smoke-account login failed: HTTP $login_status" >&2
@@ -72,11 +65,11 @@ jobs:
           [[ -n "$access_token" ]] || { echo "Backend login response omitted access token" >&2; exit 1; }
           echo "::add-mask::$access_token"
 
-          authorization_status="$(curl -sS --connect-timeout 5 --max-time 20 \
-            -H "Authorization: Bearer $access_token" \
-            -H 'Content-Type: application/json' \
-            -o "$tmp/authorization.json" -w '%{http_code}' \
-            -d "$(jq -n --arg key "$MEDIA_SMOKE_OBJECT_KEY" '{key:$key}')" \
+          authorization_status="$(curl -sS --connect-timeout 5 --max-time 20 \\
+            -H "Authorization: Bearer $access_token" \\
+            -H 'Content-Type: application/json' \\
+            -o "$tmp/authorization.json" -w '%{http_code}' \\
+            -d "$(jq -n --arg key "$MEDIA_SMOKE_OBJECT_KEY" '{key:$key}')" \\
             "$api/api/media/cdn-download-url" || true)"
           if [[ "$authorization_status" != "200" ]]; then
             echo "Backend did not authorize the configured private smoke object: HTTP $authorization_status" >&2
