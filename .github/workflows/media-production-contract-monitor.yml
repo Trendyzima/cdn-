@@ -39,6 +39,35 @@ jobs:
             rm -rf "$tmp"
           ' EXIT
 
+          # Always verify the public hostname, even when the private-object
+          # smoke identity is not configured. A green unarmed run must never
+          # hide a legacy Worker still serving the public media hostname.
+          public_health_status="$(curl -sS --connect-timeout 5 --max-time 15 \
+            -H 'Cache-Control: no-cache' -D "$tmp/public-health.headers" \
+            -o "$tmp/public-health.json" -w '%{http_code}' \
+            "$base/healthz?public_probe=$GITHUB_RUN_ID" || true)"
+          public_ready_status="$(curl -sS --connect-timeout 5 --max-time 15 \
+            -o /dev/null -w '%{http_code}' \
+            "$base/readyz?public_probe=$GITHUB_RUN_ID" || true)"
+          public_metrics_status="$(curl -sS --connect-timeout 5 --max-time 15 \
+            -o /dev/null -w '%{http_code}' \
+            "$base/metrics?public_probe=$GITHUB_RUN_ID" || true)"
+          if [[ "$public_health_status" != "200" ]] ||
+             ! grep -Eiq '^x-testagram-cdn:[[:space:]]*testagram-edge[[:space:]]*$' "$tmp/public-health.headers" ||
+             ! grep -Eiq '^x-testagram-cdn-version:[[:space:]]*2026-11-15-private-health-listener-v1[[:space:]]*$' "$tmp/public-health.headers" ||
+             ! jq -e '.ok == true and .service == "testagram-cdn"' "$tmp/public-health.json" >/dev/null ||
+             [[ "$public_ready_status" != "404" ]] ||
+             [[ "$public_metrics_status" != "404" ]]; then
+            {
+              echo "## Testagram media production contract"
+              echo "- Result: FAIL — public hostname is not serving the pinned canonical Go CDN contract"
+              echo "- Public health: HTTP $public_health_status"
+              echo "- Public readiness: HTTP $public_ready_status (expected 404)"
+              echo "- Public metrics: HTTP $public_metrics_status (expected 404)"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
           # The Backend issues the viewer assertion only after authenticating
           # the dedicated smoke account and checking its canonical private
           # media ownership/state. Never copy the assertion signing secret
@@ -48,8 +77,11 @@ jobs:
                 -z "${MEDIA_SMOKE_OBJECT_KEY:-}" ]]; then
             {
               echo "## Testagram media production contract"
-              echo "- Result: NOT ARMED"
-              echo "- Required configuration: MEDIA_SMOKE_EMAIL and MEDIA_SMOKE_PASSWORD repository secrets, plus MEDIA_SMOKE_OBJECT_KEY repository variable"
+              echo "- Result: PARTIAL — public gateway PASS; private authorization NOT ARMED"
+              echo "- Public health: HTTP $public_health_status; canonical Go CDN identity and pinned version"
+              echo "- Public readiness: HTTP $public_ready_status (private listener remains hidden)"
+              echo "- Public metrics: HTTP $public_metrics_status (private listener remains hidden)"
+              echo "- Required private-test configuration: MEDIA_SMOKE_EMAIL and MEDIA_SMOKE_PASSWORD repository secrets, plus MEDIA_SMOKE_OBJECT_KEY repository variable"
               echo "- No authorization claim was made; the private-object control was not run"
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0
