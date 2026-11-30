@@ -16,8 +16,11 @@ media URLs, or serves media bytes.
   five-minute lifetime (Backend currently issues two-minute tickets).
 - Only bounded SDP offers/answers and ICE candidates are relayed.
 - A Durable Object provides one room per call, a two-participant limit,
-  presence notifications, per-socket message-rate limits, event deduplication,
+  presence notifications, per-socket message-rate limits, 24-hour event deduplication,
   and call-ended closure.
+- Browser WebSocket connections require an exact configured HTTPS Origin. The
+  Wrangler config pins `https://testagram.site` and `https://www.testagram.site`;
+  native clients may omit Origin but still need a valid Backend ticket.
 - Backend publish requests require an HMAC-SHA256 signature over the exact
   request bytes in `x-testagram-signature`.
 
