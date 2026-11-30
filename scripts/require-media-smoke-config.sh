@@ -10,7 +10,7 @@ for name in "${required[@]}"; do
   fi
 done
 
-if (("${#missing[@]}" > 0)); then
+if ((${#missing[@]} > 0)); then
   message="Private media contract monitor is not armed; missing required configuration: ${missing[*]}."
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     {
