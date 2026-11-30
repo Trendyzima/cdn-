@@ -20,3 +20,7 @@ new_sqlite_classes = ["RealtimeRoom"]
 
 [observability]
 enabled = true
+
+[vars]
+# Exact browser origins. Native clients without Origin still require Backend tickets.
+REALTIME_ALLOWED_ORIGINS = "https://testagram.site,https://www.testagram.site"
