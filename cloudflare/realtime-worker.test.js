@@ -5,6 +5,7 @@ import worker, {
   normalizeSignalMessage,
   verifyPublishSignature,
   verifyRealtimeTicket,
+  isAllowedWebSocketOrigin,
 } from "./realtime-worker.js";
 
 const encoder = new TextEncoder();
@@ -51,6 +52,18 @@ async function signedPublish(body) {
   );
   return base64url(await crypto.subtle.sign("HMAC", key, body));
 }
+
+test("browser WebSocket origins require an exact configured HTTPS origin", () => {
+  const allowed = "https://testagram.site,https://www.testagram.site";
+  assert.equal(isAllowedWebSocketOrigin("https://testagram.site", allowed), true);
+  assert.equal(isAllowedWebSocketOrigin("https://evil.testagram.site", allowed), false);
+  assert.equal(isAllowedWebSocketOrigin("https://testagram.site.attacker.invalid", allowed), false);
+  assert.equal(isAllowedWebSocketOrigin("https://testagram.site/path", allowed), false);
+  assert.equal(isAllowedWebSocketOrigin("null", allowed), false);
+  assert.equal(isAllowedWebSocketOrigin("http://testagram.site", allowed), false);
+  assert.equal(isAllowedWebSocketOrigin(null, allowed), true);
+  assert.equal(isAllowedWebSocketOrigin("https://testagram.site", undefined), false);
+});
 
 test("Backend-issued media signaling ticket verifies only for its exact call room", async () => {
   const ticket = await signedTicket();
