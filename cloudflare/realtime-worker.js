@@ -169,6 +169,22 @@ async function readBoundedBody(request, maximumBytes) {
   return result;
 }
 
+function isAllowedWebSocketOrigin(origin, configuredOrigins) {
+  // Native clients commonly omit Origin. Browsers must present one exact,
+  // explicitly configured HTTPS origin; wildcard and opaque origins are denied.
+  if (origin == null || origin === "") return true;
+  if (origin === "null" || typeof configuredOrigins !== "string") return false;
+  const allowed = configuredOrigins.split(",").map((value) => value.trim()).filter(Boolean);
+  let parsed;
+  try { parsed = new URL(origin); } catch { return false; }
+  if (parsed.origin !== origin || parsed.username || parsed.password ||
+      parsed.pathname !== "/" || parsed.search || parsed.hash ||
+      (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && ["localhost", "127.0.0.1"].includes(parsed.hostname)))) {
+    return false;
+  }
+  return allowed.some((value) => value === origin);
+}
+
 function participantCount(sockets) {
   return new Set(sockets.map((socket) => socket.deserializeAttachment()?.subject).filter(Boolean)).size;
 }
@@ -204,10 +220,12 @@ export class RealtimeRoom {
       if (await this.state.storage.get("ended") === true) return json({ error: "call_ended" }, 410);
 
       const existing = this.state.getWebSockets();
-      for (const socket of existing) {
-        const attachment = socket.deserializeAttachment();
-        if (attachment?.subject === claims.subject) {
-          try { socket.close(4001, "replaced_by_new_connection"); } catch { /* already closed */ }
+      if (claims.scope === "media:signal") {
+        for (const socket of existing) {
+          const attachment = socket.deserializeAttachment();
+          if (attachment?.scope === "media:signal" && attachment?.subject === claims.subject) {
+            try { socket.close(4001, "replaced_by_new_connection"); } catch { /* already closed */ }
+          }
         }
       }
       const current = this.state.getWebSockets().filter((socket) => {
@@ -255,7 +273,7 @@ export class RealtimeRoom {
       }
       const dedupeKey = "event:" + event.event_id;
       if (await this.state.storage.get(dedupeKey)) return json({ accepted: true, duplicate: true }, 200);
-      await this.state.storage.put(dedupeKey, Date.now());
+      await this.state.storage.put(dedupeKey, Date.now(), { expirationTtl: 86400 });
       if (event.event_type === "call.ended") {
         await this.state.storage.put("ended", true);
         for (const socket of this.state.getWebSockets()) {
@@ -390,6 +408,9 @@ export default {
     const roomId = (callMatch || conversationMatch)[1];
     const expectedScope = callMatch ? "media:signal" : "conversation:read";
     if (!ROOM_ID_PATTERN.test(roomId)) return json({ error: "invalid_room_id" }, 400);
+    if (!isAllowedWebSocketOrigin(request.headers.get("origin"), env.REALTIME_ALLOWED_ORIGINS)) {
+      return json({ error: "websocket_origin_not_allowed" }, 403);
+    }
 
     const protocols = (request.headers.get("sec-websocket-protocol") || "")
       .split(",").map((value) => value.trim()).filter(Boolean);
