@@ -154,6 +154,50 @@ test("signed Backend publish endpoint routes call events to the call room", asyn
   assert.equal(JSON.parse(forwarded).payload.call_id, roomId);
 });
 
+test("public call WebSocket route verifies ticket, origin and forwards upgrade claims", async () => {
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const ticket = await signedTicket({ iat: issuedAt, exp: issuedAt + 120 });
+  let selectedRoom = "";
+  let forwardedHeaders;
+  const env = {
+    REALTIME_TICKET_SECRET: secret,
+    REALTIME_ALLOWED_ORIGINS: "https://testagram.site",
+    REALTIME_ROOMS: {
+      idFromName(value) { selectedRoom = value; return value; },
+      get() {
+        return {
+          async fetch(request) {
+            forwardedHeaders = request.headers;
+            return new Response("upgrade forwarded", { status: 200 });
+          },
+        };
+      },
+    },
+  };
+  const request = new Request("https://realtime.testagram.site/v1/realtime/rooms/" + roomId, {
+    headers: {
+      upgrade: "websocket",
+      origin: "https://testagram.site",
+      "sec-websocket-protocol": "testagram.realtime.v1, ticket." + ticket,
+    },
+  });
+  const response = await worker.fetch(request, env);
+  assert.equal(response.status, 200);
+  assert.equal(selectedRoom, roomId);
+  assert.equal(forwardedHeaders.get("upgrade"), "websocket");
+  assert.equal(forwardedHeaders.get("x-testagram-realtime-claims") != null, true);
+  assert.equal(JSON.parse(forwardedHeaders.get("x-testagram-realtime-claims")).scope, "media:signal");
+
+  const denied = await worker.fetch(new Request(request, {
+    headers: new Headers({
+      upgrade: "websocket",
+      origin: "https://attacker.invalid",
+      "sec-websocket-protocol": "testagram.realtime.v1, ticket." + ticket,
+    }),
+  }), env);
+  assert.equal(denied.status, 403);
+});
+
 test("room Durable Object deduplicates Backend events and closes ended calls", async () => {
   const storageValues = new Map();
   const sockets = [{
