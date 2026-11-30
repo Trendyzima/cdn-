@@ -60,13 +60,29 @@ must fail closed.
 
 **Public-origin implementation:** the reviewed Backend mainline includes a service-authenticated public-origin branch. Backend may omit the viewer assertion only when its canonical metadata confirms the object is ready and public; the Go CDN must require the explicit `X-Testagram-Visibility: public` response before shared caching. Private objects still require the exact object/viewer-bound assertion and separate CDN origin credential. Direct provider fallback remains disabled. The deployed public cache-miss, purge and cache-isolation path is not accepted until staging tests pass.
 
-## Cloudflare R2 Worker boundary
+## Cloudflare public-host gateway boundary
 
-The optional Worker source verifies the same Backend assertion before reading
-its R2 binding, but it is currently deployed without a custom-domain route.
-It is not in the active `media.testagram.site` request path. Do not add a route
-to that hostname: the Go CDN owns it. Worker activation requires a distinct
-approved hostname and a reviewed API/Backend contract.
+The Cloudflare Worker in `cloudflare/worker.js` is the public hostname gateway,
+not an R2 media reader. Its Wrangler configuration binds the canonical API,
+media, apex and www hostnames. For `media.testagram.site`, it forwards the
+request to the separately configured `CDN_ORIGIN`, which must be the canonical
+Go CDN. The Worker does not read R2 objects, mint viewer assertions, decide
+media visibility or cache private media bytes.
+
+R2 buckets remain storage origins behind the approved media service path.
+A legacy R2-serving Worker or R2 public bucket must never own the canonical
+`media.testagram.site` hostname. Do not attach a second custom-domain route or
+add an R2 fallback to solve a failed Go CDN probe.
+
+A source checkout and Wrangler dry-run do not prove which Worker version is
+currently deployed. Production acceptance must verify the live Go CDN identity
+headers and version on `/healthz`, and confirm public `/readyz` and
+`/metrics` both return 404. A response that identifies `storage=r2`, exposes
+public `/readyz`, or lacks the pinned Go CDN identity is deployment drift and
+must remain a release blocker. Use the guarded canonical-host routing workflow
+only after it proves the exact Backend, Go CDN and Caddy origins and verifies
+the current hostname ownership; never weaken the acceptance monitor to accept
+a legacy response.
 
 ## TV/HLS
 
