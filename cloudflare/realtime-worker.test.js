@@ -54,19 +54,25 @@ async function signedPublish(body) {
 
 test("Backend-issued media signaling ticket verifies only for its exact call room", async () => {
   const ticket = await signedTicket();
-  const claims = await verifyRealtimeTicket(ticket, roomId, secret, now + 1);
+  const claims = await verifyRealtimeTicket(ticket, roomId, "media:signal", secret, now + 1);
   assert.equal(claims.sub, subject);
   assert.equal(claims.scope, "media:signal");
-  await assert.rejects(() => verifyRealtimeTicket(ticket, "99999999-2222-4333-8444-555555555555", secret, now + 1));
+  await assert.rejects(() => verifyRealtimeTicket(ticket, "99999999-2222-4333-8444-555555555555", "media:signal", secret, now + 1));
+});
+
+test("conversation tickets retain the read-only messaging event stream scope", async () => {
+  const ticket = await signedTicket({ scope: "conversation:read" });
+  const claims = await verifyRealtimeTicket(ticket, roomId, "conversation:read", secret, now + 1);
+  assert.equal(claims.scope, "conversation:read");
 });
 
 test("signaling tickets reject expiry, wrong scope and invalid signatures", async () => {
   const expired = await signedTicket({ exp: now });
   const wrongScope = await signedTicket({ scope: "conversation:read" });
-  await assert.rejects(() => verifyRealtimeTicket(expired, roomId, secret, now));
-  await assert.rejects(() => verifyRealtimeTicket(wrongScope, roomId, secret, now + 1));
+  await assert.rejects(() => verifyRealtimeTicket(expired, roomId, "media:signal", secret, now));
+  await assert.rejects(() => verifyRealtimeTicket(wrongScope, roomId, "media:signal", secret, now + 1));
   const valid = await signedTicket();
-  await assert.rejects(() => verifyRealtimeTicket(valid.slice(0, -1) + (valid.endsWith("A") ? "B" : "A"), roomId, secret, now + 1));
+  await assert.rejects(() => verifyRealtimeTicket(valid.slice(0, -1) + (valid.endsWith("A") ? "B" : "A"), roomId, "media:signal", secret, now + 1));
 });
 
 test("Backend publish signature verifies exact bytes and rejects tampering", async () => {
