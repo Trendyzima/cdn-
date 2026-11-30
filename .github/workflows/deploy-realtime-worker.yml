@@ -1,0 +1,45 @@
+name: Deploy Testagram Realtime Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: "Confirm deployment of the dedicated realtime.testagram.site signaling Worker"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: inputs.confirm_deploy == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate Worker tests
+        working-directory: cloudflare
+        run: npm test
+      - name: Deploy dedicated signaling Worker
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          REALTIME_TICKET_SECRET: ${{ secrets.REALTIME_TICKET_SECRET }}
+          REALTIME_PUBLISH_SECRET: ${{ secrets.REALTIME_PUBLISH_SECRET }}
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_API_TOKEN}"
+          test -n "${CLOUDFLARE_ACCOUNT_ID}"
+          test -n "${REALTIME_TICKET_SECRET}"
+          test -n "${REALTIME_PUBLISH_SECRET}"
+          test "${#REALTIME_TICKET_SECRET}" -ge 32
+          test "${#REALTIME_PUBLISH_SECRET}" -ge 32
+          npx --yes wrangler deploy --config wrangler.realtime.toml
+          printf '%s' "${REALTIME_TICKET_SECRET}" | npx --yes wrangler secret put REALTIME_TICKET_SECRET --config wrangler.realtime.toml
+          printf '%s' "${REALTIME_PUBLISH_SECRET}" | npx --yes wrangler secret put REALTIME_PUBLISH_SECRET --config wrangler.realtime.toml
