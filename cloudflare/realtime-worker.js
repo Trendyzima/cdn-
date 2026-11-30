@@ -141,6 +141,34 @@ export function normalizeSignalMessage(raw) {
   throw new Error("unsupported_signal_type");
 }
 
+async function readBoundedBody(request, maximumBytes) {
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maximumBytes) {
+        await reader.cancel();
+        throw new Error("request_body_too_large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
+
 function participantCount(sockets) {
   return new Set(sockets.map((socket) => socket.deserializeAttachment()?.subject).filter(Boolean)).size;
 }
@@ -163,7 +191,11 @@ export class RealtimeRoom {
     const url = new URL(request.url);
     if (url.pathname === "/connect" && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
       let claims;
-      try { claims = await request.json(); } catch { return json({ error: "invalid_connect_claims" }, 400); }
+      try {
+        claims = JSON.parse(request.headers.get("x-testagram-realtime-claims") || "null");
+      } catch {
+        return json({ error: "invalid_connect_claims" }, 400);
+      }
       if (!claims || typeof claims.subject !== "string" || typeof claims.room_id !== "string" ||
           !Number.isSafeInteger(claims.expires_at) || claims.expires_at <= Math.floor(Date.now() / 1000)) {
         return json({ error: "invalid_connect_claims" }, 401);
@@ -302,10 +334,13 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/internal/v1/realtime/publish") {
       if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-      const declaredLength = Number(request.headers.get("content-length") || 0);
-      if (declaredLength > MAX_PUBLISH_BYTES) return json({ error: "publish_body_too_large" }, 413);
-      const body = new Uint8Array(await request.arrayBuffer());
-      if (body.byteLength < 1 || body.byteLength > MAX_PUBLISH_BYTES) return json({ error: "publish_body_too_large" }, 413);
+      let body;
+      try {
+        body = await readBoundedBody(request, MAX_PUBLISH_BYTES);
+      } catch {
+        return json({ error: "publish_body_too_large" }, 413);
+      }
+      if (body.byteLength < 1) return json({ error: "publish_body_empty" }, 400);
       const signature = request.headers.get("x-testagram-signature") || "";
       if (!await verifyPublishSignature(env.REALTIME_PUBLISH_SECRET, body, signature)) {
         return json({ error: "publish_signature_invalid" }, 401);
@@ -355,26 +390,17 @@ export default {
     }
     const id = env.REALTIME_ROOMS.idFromName(roomId);
     const stub = env.REALTIME_ROOMS.get(id);
-    const forwarded = new Request("https://realtime-room/connect", {
+    // Preserve the original WebSocket upgrade and selected application
+    // protocol. The verified claims cross only the trusted Worker-to-DO hop.
+    const connectHeaders = new Headers(request.headers);
+    connectHeaders.set("x-testagram-realtime-claims", JSON.stringify({
+      subject: claims.sub,
+      room_id: roomId,
+      expires_at: claims.exp,
+    }));
+    return stub.fetch(new Request("https://realtime-room/connect", {
       method: "GET",
-      headers: {
-        upgrade: "websocket",
-        "x-testagram-protocol": protocol,
-      },
-    });
-    // The signed claims are forwarded only across the Worker-to-DO boundary.
-    const connectRequest = new Request(forwarded, {
-      method: "GET",
-      headers: {
-        upgrade: "websocket",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        subject: claims.sub,
-        room_id: roomId,
-        expires_at: claims.exp,
-      }),
-    });
-    return stub.fetch(connectRequest);
+      headers: connectHeaders,
+    }));
   },
 };
