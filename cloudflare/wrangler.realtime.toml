@@ -1,0 +1,22 @@
+name = "testagram-realtime"
+main = "realtime-worker.js"
+compatibility_date = "2026-11-30"
+workers_dev = false
+preview_urls = false
+
+# Dedicated signaling hostname. This is not the media CDN and does not serve
+# media bytes or object-store content.
+[[routes]]
+pattern = "realtime.testagram.site/*"
+zone_name = "testagram.site"
+
+[[durable_objects.bindings]]
+name = "REALTIME_ROOMS"
+class_name = "RealtimeRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RealtimeRoom"]
+
+[observability]
+enabled = true
