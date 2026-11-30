@@ -2,6 +2,8 @@
   "name": "testagram-cdn-cloudflare-worker",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test worker.test.js" },
+  "scripts": {
+    "test": "node --test worker.test.js realtime-worker.test.js"
+  },
   "devDependencies": {}
 }
