@@ -72,20 +72,10 @@ jobs:
           # the dedicated smoke account and checking its canonical private
           # media ownership/state. Never copy the assertion signing secret
           # into CDN CI or mint viewer assertions in this workflow.
-          if [[ -z "${MEDIA_SMOKE_EMAIL:-}" ||
-                -z "${MEDIA_SMOKE_PASSWORD:-}" ||
-                -z "${MEDIA_SMOKE_OBJECT_KEY:-}" ]]; then
-            {
-              echo "## Testagram media production contract"
-              echo "- Result: PARTIAL — public gateway PASS; private authorization NOT ARMED"
-              echo "- Public health: HTTP $public_health_status; canonical Go CDN identity and pinned version"
-              echo "- Public readiness: HTTP $public_ready_status (private listener remains hidden)"
-              echo "- Public metrics: HTTP $public_metrics_status (private listener remains hidden)"
-              echo "- Required private-test configuration: MEDIA_SMOKE_EMAIL and MEDIA_SMOKE_PASSWORD repository secrets, plus MEDIA_SMOKE_OBJECT_KEY repository variable"
-              echo "- No authorization claim was made; the private-object control was not run"
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
+          # Missing private smoke configuration is an acceptance failure,
+          # not a successful partial monitor run. Public gateway checks above
+          # still execute first and remain visible in the job summary.
+          bash scripts/require-media-smoke-config.sh
           if [[ ! "$MEDIA_SMOKE_OBJECT_KEY" =~ ^users/[A-Za-z0-9._-]{1,128}/[a-f0-9]{32}$ ]]; then
             echo "MEDIA_SMOKE_OBJECT_KEY must be a canonical owner-scoped media key" >&2
             exit 1
