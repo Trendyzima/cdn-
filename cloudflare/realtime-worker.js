@@ -46,7 +46,7 @@ async function importHmacKey(secret, usage) {
   );
 }
 
-export async function verifyRealtimeTicket(token, expectedRoomId, secret, nowSeconds = Math.floor(Date.now() / 1000)) {
+export async function verifyRealtimeTicket(token, expectedRoomId, expectedScope, secret, nowSeconds = Math.floor(Date.now() / 1000)) {
   if (typeof token !== "string" || token.length > 8192 || typeof expectedRoomId !== "string") {
     throw new Error("invalid_realtime_ticket");
   }
@@ -70,7 +70,7 @@ export async function verifyRealtimeTicket(token, expectedRoomId, secret, nowSec
   if (
     claims?.iss !== "testagram-backend" ||
     claims?.aud !== "testagram-realtime" ||
-    claims?.scope !== "media:signal" ||
+    (claims?.scope !== expectedScope || !["media:signal", "conversation:read"].includes(expectedScope)) ||
     typeof claims?.sub !== "string" || claims.sub.length < 1 || claims.sub.length > 128 ||
     claims?.conversation_id !== expectedRoomId ||
     typeof claims?.jti !== "string" || claims.jti.length < 8 || claims.jti.length > 128 ||
@@ -197,6 +197,7 @@ export class RealtimeRoom {
         return json({ error: "invalid_connect_claims" }, 400);
       }
       if (!claims || typeof claims.subject !== "string" || typeof claims.room_id !== "string" ||
+          !["media:signal", "conversation:read"].includes(claims.scope) ||
           !Number.isSafeInteger(claims.expires_at) || claims.expires_at <= Math.floor(Date.now() / 1000)) {
         return json({ error: "invalid_connect_claims" }, 401);
       }
@@ -213,8 +214,9 @@ export class RealtimeRoom {
         const attachment = socket.deserializeAttachment();
         return attachment?.expires_at > Math.floor(Date.now() / 1000);
       });
-      if (participantCount(current) >= 2 && !current.some((socket) => socket.deserializeAttachment()?.subject === claims.subject)) {
-        return json({ error: "call_room_full" }, 409);
+      const participantLimit = claims.scope === "media:signal" ? 2 : 200;
+      if (participantCount(current) >= participantLimit && !current.some((socket) => socket.deserializeAttachment()?.subject === claims.subject)) {
+        return json({ error: "room_full" }, 409);
       }
 
       const pair = new WebSocketPair();
@@ -224,11 +226,12 @@ export class RealtimeRoom {
         subject: claims.subject,
         room_id: claims.room_id,
         expires_at: claims.expires_at,
+        scope: claims.scope,
         window_started_at: Date.now(),
         window_message_count: 0,
       });
       this.state.acceptWebSocket(server);
-      broadcastPresence(this.state.getWebSockets());
+      if (claims.scope === "media:signal") broadcastPresence(this.state.getWebSockets());
       return new Response(null, {
         status: 101,
         webSocket: client,
@@ -281,6 +284,17 @@ export class RealtimeRoom {
       try { socket.close(4003, "ticket_expired"); } catch { /* already closed */ }
       return;
     }
+    if (attachment.scope === "conversation:read") {
+      let rawPing;
+      if (typeof message === "string") rawPing = message;
+      else if (message instanceof ArrayBuffer) rawPing = decoder.decode(message);
+      if (rawPing === JSON.stringify({ type: "ping" })) {
+        try { socket.send(JSON.stringify({ type: "pong" })); } catch { /* socket closed */ }
+        return;
+      }
+      try { socket.close(4002, "conversation_stream_is_read_only"); } catch { /* already closed */ }
+      return;
+    }
     const now = Date.now();
     if (now - attachment.window_started_at > 10_000) {
       attachment.window_started_at = now;
@@ -319,13 +333,15 @@ export class RealtimeRoom {
   }
 
   webSocketClose(socket) {
+    const attachment = socket.deserializeAttachment();
     try { socket.close(); } catch { /* already closed */ }
-    broadcastPresence(this.state.getWebSockets());
+    if (attachment?.scope === "media:signal") broadcastPresence(this.state.getWebSockets());
   }
 
   webSocketError(socket) {
+    const attachment = socket.deserializeAttachment();
     try { socket.close(1011, "realtime_transport_error"); } catch { /* already closed */ }
-    broadcastPresence(this.state.getWebSockets());
+    if (attachment?.scope === "media:signal") broadcastPresence(this.state.getWebSockets());
   }
 }
 
@@ -365,11 +381,14 @@ export default {
       });
     }
 
-    const match = url.pathname.match(/^\/v1\/realtime\/rooms\/([0-9a-f-]{36})$/i);
-    if (!match || request.method !== "GET" || request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+    const callMatch = url.pathname.match(/^\/v1\/realtime\/rooms\/([0-9a-f-]{36})$/i);
+    const conversationMatch = url.pathname.match(/^\/v1\/realtime\/conversations\/([0-9a-f-]{36})$/i);
+    if ((!callMatch && !conversationMatch) || request.method !== "GET" ||
+        request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
       return json({ error: "not_found" }, 404);
     }
-    const roomId = match[1];
+    const roomId = (callMatch || conversationMatch)[1];
+    const expectedScope = callMatch ? "media:signal" : "conversation:read";
     if (!ROOM_ID_PATTERN.test(roomId)) return json({ error: "invalid_room_id" }, 400);
 
     const protocols = (request.headers.get("sec-websocket-protocol") || "")
@@ -383,6 +402,7 @@ export default {
       claims = await verifyRealtimeTicket(
         ticketProtocol.slice("ticket.".length),
         roomId,
+        expectedScope,
         env.REALTIME_TICKET_SECRET,
       );
     } catch {
@@ -397,6 +417,7 @@ export default {
       subject: claims.sub,
       room_id: roomId,
       expires_at: claims.exp,
+      scope: claims.scope,
     }));
     const connectRequest = new Request(request);
     for (const [name, value] of connectHeaders) connectRequest.headers.set(name, value);
