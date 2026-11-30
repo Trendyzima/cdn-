@@ -46,7 +46,7 @@ async function importHmacKey(secret, usage) {
   );
 }
 
-export async function verifyRealtimeTicket(token, expectedRoomId, expectedScope, secret, nowSeconds = Math.floor(Date.now() / 1000)) {
+export export async function verifyRealtimeTicket(token, expectedRoomId, expectedScope, secret, nowSeconds = Math.floor(Date.now() / 1000)) {
   if (typeof token !== "string" || token.length > 8192 || typeof expectedRoomId !== "string") {
     throw new Error("invalid_realtime_ticket");
   }
