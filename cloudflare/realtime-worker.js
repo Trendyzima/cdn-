@@ -186,13 +186,18 @@ function isAllowedWebSocketOrigin(origin, configuredOrigins) {
 }
 
 function participantCount(sockets) {
-  return new Set(sockets.map((socket) => socket.deserializeAttachment()?.subject).filter(Boolean)).size;
+  const now = Math.floor(Date.now() / 1000);
+  return new Set(sockets.map((socket) => socket.deserializeAttachment())
+    .filter((attachment) => attachment?.scope === "media:signal" &&
+      attachment.expires_at > now && attachment.subject)
+    .map((attachment) => attachment.subject)).size;
 }
 
 function broadcastPresence(sockets) {
   const count = participantCount(sockets);
   const message = JSON.stringify({ type: "presence", participant_count: count });
   for (const socket of sockets) {
+    if (socket.deserializeAttachment()?.scope !== "media:signal") continue;
     try { socket.send(message); } catch { /* stale sockets are removed by the runtime */ }
   }
 }
@@ -302,17 +307,6 @@ export class RealtimeRoom {
       try { socket.close(4003, "ticket_expired"); } catch { /* already closed */ }
       return;
     }
-    if (attachment.scope === "conversation:read") {
-      let rawPing;
-      if (typeof message === "string") rawPing = message;
-      else if (message instanceof ArrayBuffer) rawPing = decoder.decode(message);
-      if (rawPing === JSON.stringify({ type: "ping" })) {
-        try { socket.send(JSON.stringify({ type: "pong" })); } catch { /* socket closed */ }
-        return;
-      }
-      try { socket.close(4002, "conversation_stream_is_read_only"); } catch { /* already closed */ }
-      return;
-    }
     const now = Date.now();
     if (now - attachment.window_started_at > 10_000) {
       attachment.window_started_at = now;
@@ -325,6 +319,17 @@ export class RealtimeRoom {
       return;
     }
     socket.serializeAttachment(attachment);
+
+    if (attachment.scope === "conversation:read") {
+      const rawPing = typeof message === "string" ? message :
+        message instanceof ArrayBuffer ? decoder.decode(message) : "";
+      if (encoder.encode(rawPing).byteLength <= 64 && rawPing === JSON.stringify({ type: "ping" })) {
+        try { socket.send(JSON.stringify({ type: "pong" })); } catch { /* socket closed */ }
+        return;
+      }
+      try { socket.close(4002, "conversation_stream_is_read_only"); } catch { /* already closed */ }
+      return;
+    }
 
     let raw;
     if (typeof message === "string") raw = message;
