@@ -61,18 +61,10 @@ test("Backend-issued media signaling ticket verifies only for its exact call roo
 });
 
 test("signaling tickets reject expiry, wrong scope and invalid signatures", async () => {
-  await assert.rejects(() => verifyRealtimeTicket(
-    await signedTicket({ exp: now }),
-    roomId,
-    secret,
-    now,
-  ));
-  await assert.rejects(() => verifyRealtimeTicket(
-    await signedTicket({ scope: "conversation:read" }),
-    roomId,
-    secret,
-    now + 1,
-  ));
+  const expired = await signedTicket({ exp: now });
+  const wrongScope = await signedTicket({ scope: "conversation:read" });
+  await assert.rejects(() => verifyRealtimeTicket(expired, roomId, secret, now));
+  await assert.rejects(() => verifyRealtimeTicket(wrongScope, roomId, secret, now + 1));
   const valid = await signedTicket();
   await assert.rejects(() => verifyRealtimeTicket(valid.slice(0, -1) + (valid.endsWith("A") ? "B" : "A"), roomId, secret, now + 1));
 });
