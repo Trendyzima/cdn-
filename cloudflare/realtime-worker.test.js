@@ -115,8 +115,8 @@ test("signed Backend publish endpoint routes call events to the call room", asyn
       idFromName(value) { selectedRoom = value; return value; },
       get(value) {
         return {
-          async fetch(request) {
-            forwarded = await request.text();
+          async fetch(input, init) {
+            forwarded = typeof init?.body === "string" ? init.body : await input.text();
             return new Response(JSON.stringify({ accepted: true }), { status: 200 });
           },
         };
