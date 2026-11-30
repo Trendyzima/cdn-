@@ -169,7 +169,7 @@ async function readBoundedBody(request, maximumBytes) {
   return result;
 }
 
-function isAllowedWebSocketOrigin(origin, configuredOrigins) {
+export function isAllowedWebSocketOrigin(origin, configuredOrigins) {
   // Native clients commonly omit Origin. Browsers must present one exact,
   // explicitly configured HTTPS origin; wildcard and opaque origins are denied.
   if (origin == null || origin === "") return true;
