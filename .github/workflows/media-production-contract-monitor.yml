@@ -53,6 +53,8 @@ jobs:
             -o /dev/null -w '%{http_code}' \
             "$base/metrics?public_probe=$GITHUB_RUN_ID" || true)"
           public_health_identity="$(jq -r '.service // empty' "$tmp/public-health.json" 2>/dev/null || true)"
+          public_health_version="$(jq -r '.version // empty' "$tmp/public-health.json" 2>/dev/null || true)"
+          public_health_storage="$(jq -r '.storage // empty' "$tmp/public-health.json" 2>/dev/null || true)"
           public_cdn_header="$(awk 'tolower($1) == "x-testagram-cdn:" { sub(/^[[:space:]]*/, "", $2); print $2; exit }' "$tmp/public-health.headers" 2>/dev/null || true)"
           public_cdn_version="$(awk 'BEGIN { IGNORECASE=1 } tolower($1) == "x-testagram-cdn-version:" { sub(/^[[:space:]]*/, "", $2); print $2; exit }' "$tmp/public-health.headers" 2>/dev/null || true)"
           public_health_ok=false
@@ -72,6 +74,8 @@ jobs:
               echo "- CDN identity header: ${public_cdn_header:-missing}"
               echo "- CDN version header: ${public_cdn_version:-missing}"
               echo "- Health JSON service: ${public_health_identity:-missing}"
+              echo "- Health JSON version: ${public_health_version:-missing}"
+              echo "- Health JSON storage: ${public_health_storage:-missing}"
               echo "- Public readiness: HTTP $public_ready_status (expected 404)"
               echo "- Public metrics: HTTP $public_metrics_status (expected 404)"
             } | tee -a "$GITHUB_STEP_SUMMARY" >&2
