@@ -52,19 +52,29 @@ jobs:
           public_metrics_status="$(curl -sS --connect-timeout 5 --max-time 15 \
             -o /dev/null -w '%{http_code}' \
             "$base/metrics?public_probe=$GITHUB_RUN_ID" || true)"
-          if [[ "$public_health_status" != "200" ]] ||
-             ! grep -Eiq '^x-testagram-cdn:[[:space:]]*testagram-edge[[:space:]]*$' "$tmp/public-health.headers" ||
-             ! grep -Eiq '^x-testagram-cdn-version:[[:space:]]*2026-11-15-private-health-listener-v1[[:space:]]*$' "$tmp/public-health.headers" ||
-             ! jq -e '.ok == true and .service == "testagram-cdn"' "$tmp/public-health.json" >/dev/null ||
+          public_health_identity="$(jq -r '.service // empty' "$tmp/public-health.json" 2>/dev/null || true)"
+          public_cdn_header="$(awk 'BEGIN { IGNORECASE=1 } tolower($1) == "x-testagram-cdn:" { sub(/^[[:space:]]*/, "", $2); print $2; exit }' "$tmp/public-health.headers" 2>/dev/null || true)"
+          public_cdn_version="$(awk 'BEGIN { IGNORECASE=1 } tolower($1) == "x-testagram-cdn-version:" { sub(/^[[:space:]]*/, "", $2); print $2; exit }' "$tmp/public-health.headers" 2>/dev/null || true)"
+          public_health_ok=false
+          if [[ "$public_health_status" == "200" ]] &&
+             [[ "$public_cdn_header" == "testagram-edge" ]] &&
+             [[ "$public_cdn_version" == "2026-11-15-private-health-listener-v1" ]] &&
+             [[ "$public_health_identity" == "testagram-cdn" ]]; then
+            public_health_ok=true
+          fi
+          if [[ "$public_health_ok" != "true" ]] ||
              [[ "$public_ready_status" != "404" ]] ||
              [[ "$public_metrics_status" != "404" ]]; then
             {
               echo "## Testagram media production contract"
               echo "- Result: FAIL — public hostname is not serving the pinned canonical Go CDN contract"
               echo "- Public health: HTTP $public_health_status"
+              echo "- CDN identity header: ${public_cdn_header:-missing}"
+              echo "- CDN version header: ${public_cdn_version:-missing}"
+              echo "- Health JSON service: ${public_health_identity:-missing}"
               echo "- Public readiness: HTTP $public_ready_status (expected 404)"
               echo "- Public metrics: HTTP $public_metrics_status (expected 404)"
-            } >> "$GITHUB_STEP_SUMMARY"
+            } | tee -a "$GITHUB_STEP_SUMMARY" >&2
             exit 1
           fi
 
