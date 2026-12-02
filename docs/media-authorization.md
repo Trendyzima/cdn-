@@ -41,8 +41,13 @@ The Backend assertion contract is
 - `iat`, `exp` and a random `jti`.
 
 The Go CDN relays this assertion to the trusted Backend origin; the origin is
-the cryptographic verifier and authorization decision point. Never confuse the
-viewer assertion with the separate Go CDN service credential
+the cryptographic verifier and authorization decision point. For story media,
+the Backend origin rechecks the current story row, expiry, protected-account
+state, accepted-follow relationship and both directions of blocks on every
+private byte request. A still-unexpired assertion therefore cannot outlive a
+story deletion, expiry or audience revocation. The CDN bypasses both hot and
+disk caches for private responses. Never confuse the viewer assertion with the
+separate Go CDN service credential
 (`ORIGIN_AUTH_TOKEN` / Backend `CDN_ORIGIN_AUTH_TOKEN`).
 
 Do not send assertions in query strings, referrers, analytics or logs. Legacy
