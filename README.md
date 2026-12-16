@@ -1,6 +1,10 @@
-# Testagram Edge CDN
+# Testagram CDN compatibility repository
 
-A self-hosted Go media data plane for Testagram public and private media, with byte-range and HLS/DASH delivery primitives. The legacy TV playback proxy is disabled until the cross-repository Backend grant contract is implemented. GitHub is the source/build/automation layer; it is never the video transport layer.
+> **Current Testagram integration status: NON-DEPLOYED COMPATIBILITY / TEST HARNESS ONLY.** This repository is not the canonical media store, not a production Testagram media origin, and not a required video byte proxy. Do not deploy its Go edge service or route `testagram.site` traffic through it as part of the six-repository integration.
+
+Blogger is the canonical binary host for each member's public photos and videos. Main returns verified Blogger-origin references; browsers and native clients request supported media directly from Blogger. The Go transport/cache implementation below is retained for isolated compatibility experiments and regression tests only. Its local caches are disposable test artifacts, never canonical storage. Private media must not be routed through this service or exposed as public Blogger media.
+
+GitHub is the source/build/automation layer; it is never the video transport layer.
 
 ## 100k-viewer capacity target
 
