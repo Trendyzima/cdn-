@@ -1,6 +1,7 @@
 name: testagram-cdn
 services:
   edge:
+    profiles: ["legacy-compatibility"]
     build: .
     ports:
       - "8080:8080"
