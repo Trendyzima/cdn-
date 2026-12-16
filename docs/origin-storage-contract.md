@@ -1,85 +1,31 @@
-# Testagram CDN: Instabox + R2 + B2 private origin contract
+# Testagram canonical media origin contract
 
-## Canonical public delivery
+## Canonical origin
 
-The Go CDN is the only active public media byte-delivery plane. The hostname
-`media.testagram.site` terminates at Testagram-owned Go CDN ingress. Cloudflare
-provides authoritative DNS and private R2 storage; it must not attach the
-unrouted R2 Worker or a competing cache route to the Go CDN hostname.
+Blogger is the only canonical binary host for Testagram-authored public images and videos. Each member uses their own connected, writable Blogger blog. The Main Worker owns authentication, authorization, upload orchestration, provider verification, metadata and visibility.
 
-## Private origins
+Cloudflare D1 stores media metadata and verified references only. It is not binary storage. This repository is not a media origin, cache, proxy, object store or delivery service.
 
-The CDN supports configured private origin gateways:
-1. Backend's authenticated media origin (canonical authorization and object
-   resolution);
-2. approved Instabox VPS / MinIO origin gateway;
-3. approved R2/B2 origin gateways only after explicit adapter and credential
-   contracts are implemented.
+## Supported ingestion
 
-The preferred origin order is configurable and health-aware. A failed origin
-may be retried only when the operation is safe and the next origin has the same
-verified object identity. The CDN must not infer replica integrity from HTTP
-200 or provider ETag alone. Data Centre's replica ledger and independent
-SHA-256 read-back are the source of replica-integrity evidence.
+- Images: member-authorized Gmail API Mail2Blogger, followed by exact Blogger draft reconciliation and hosted-image verification.
+- Videos: metadata-only Blogger draft, member completes binary upload in Blogger's native editor, then Main synchronizes the exact post and verifies the player/media reference.
+- Testagram-authored YouTube upload sessions are retired. Optional read-only external references are not a media origin or fallback.
+- Blogger API `posts.insert` is not an undocumented raw binary upload API.
 
-Direct S3-compatible private-origin support is not implied by a generic bearer
-header. The current Go CDN origin client speaks the Backend internal HTTP
-gateway contract; it is not an S3 Signature V4 client. Do not point it directly
-at MinIO, R2 or B2 S3 endpoints until an adapter is implemented and tested.
+## Playback and delivery
 
-**Public origin blocker:** current Backend `/internal/cdn/v1/{key...}` only
-serves private assets with a viewer assertion. Backend issue #205 tracks a
-service-authenticated public branch that checks canonical `visibility=public`
-and `status=ready` before returning bytes. The CDN deliberately fails closed
-rather than bypassing Backend with Cloudinary/R2 direct URLs.
+- Direct Blogger CDN video URLs may be played by HTML5/ExoPlayer only after Main verifies media signature/MIME and HTTP byte-range support.
+- Opaque `www.blogger.com/video.g?token=...` URLs remain exact provider-owned player capabilities. They are no-store and must not be rewritten or reverse-engineered into file URLs.
+- Browser/device connects directly to Blogger. Main and this repository never relay video bytes.
+- This repository may hold compatibility fixtures for host validation, Range/206, seek behavior and token cache isolation. It must not cache the media or player token.
 
-## Authorization and cache isolation
+## Not authorized for Testagram production
 
-- Backend authorizes viewer, object, action, visibility and expiry.
-- Go CDN forwards the viewer assertion and a separate origin-service
-  credential to the trusted Backend origin.
-- The Backend origin validates both credentials and the canonical asset
-  record before streaming.
-- Private media bypasses disk cache, hot cache, shields and public-origin
-  fallbacks; it is always `private, no-store`.
-- Unauthenticated requests may enter shared cache only after Backend checks
-  the canonical asset row and explicitly classifies a ready public object with
-  `X-Testagram-Visibility: public`; key prefixes are not visibility authority.
-- Missing, expired, malformed, wrong-viewer or wrong-object assertions fail
-  closed at the Backend origin.
-- CDN cache purge is not object deletion. Backend owns deletion tombstones and
-  Data Centre confirms provider/node deletion receipts.
+R2, B2, MinIO, Instabox VPS origins, Data Centre storage, Cloudflare Cache API, HLS/DASH proxying, P2P delivery, Go CDN edge/shield services and `media.testagram.site` are legacy/experimental infrastructure only. They must not be configured with Testagram media, production credentials, DNS routes or Worker bindings as part of this six-repository project.
 
-## Cache and replica separation
+## Privacy and lifecycle
 
-CDN disk/RAM cache and shields are disposable delivery accelerators, never
-counted as durable media replicas. Mutable user media is not served stale after
-expiry or origin failure. Browser cache lifetimes are zero and shared cache
-lifetimes are bounded. Cache purge is not object deletion.
-Backend owns deletion tombstones; Data Centre confirms provider/node deletion
-receipts and performs replica repair/reconciliation.
+Blogger public media cannot represent private or encrypted attachments. Main fails closed for private DMs, private communities and followers-only content. Main owns deletion/visibility synchronization and invalidates disposable references. This repository does not own durable replicas or deletion receipts.
 
-## Operational metrics
-
-Export per-edge cache hit/miss, bytes served, origin selection/failover, origin
-latency/error, authorization denials, private cache bypasses, HLS/DASH/range
-errors, node disk/RAM/network saturation and replication-origin availability.
-Send operational metrics to Data Centre monitoring; only privacy-minimized
-aggregates should be copied to product analytics.
-
-## Implementation gates
-
-- Implement private origin adapters for Instabox/MinIO, R2 and B2 or use the
-  Backend private origin gateway; do not claim direct private S3 support until
-  signed-request and checksum contracts exist.
-- Add per-origin credentials and independent health checks; do not overload
-  one bearer token for provider authentication.
-- Test origin failover with provider outage and checksum mismatch fixtures.
-- Test private grant denial before bytes are read and prove private cache
-  bypass at every tier.
-- Verify DNS routes to Go CDN nodes and that the Cloudflare Worker has no
-  overlapping route.
-- Prove delivery continuity when each configured origin is unavailable in
-  turn, without bypassing Backend authorization for private objects.
-
-This contract does not authorize DNS, origin, bucket ACL or secret changes.
+A passing compatibility test is not proof of live Blogger upload, Android playback or production deployment.
