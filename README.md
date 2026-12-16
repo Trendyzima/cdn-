@@ -307,3 +307,8 @@ This repository is one component of a single Testagram product. The shared owner
 **Shared integration references:** [Seven-repository ownership and request flow](https://github.com/Trendyzima/testagram-api/blob/main/docs/architecture/service-ownership.md) · [Locked end-to-end acceptance gates](https://github.com/Trendyzima/testagram-api/blob/main/docs/integration/locked-seven-repository-acceptance.md) · [Machine-readable service registry](https://github.com/Trendyzima/testagram-api/blob/main/contracts/registry/services.json)
 
 Keep the ownership boundaries intact: Flutter calls only the public Backend API and approved media URLs; Backend remains the authority for user identity and product authorization; Data Centre owns storage mechanics; CDN transports bytes but does not authorize access; Federation owns protocol state but not local accounts or canonical posts; Algorithm ranks but does not authorize or hydrate product records. Never place private service credentials, database credentials or storage-provider keys in client code.
+
+
+## Owner-approved retirement of independent CDN runtime
+
+The previous self-hosted Go CDN / Cloudflare gateway / R2 / origin architecture is not part of the approved six-repository runtime. See [docs/SIX_REPOSITORY_INTEGRATION.md](docs/SIX_REPOSITORY_INTEGRATION.md). This repository is retained for compatibility fixtures and regression tests only. Do not publish new runtime images, deploy a CDN Worker, configure an origin, or route Testagram media through this service. Blogger is the canonical public binary host and browsers use Blogger's own delivery/player directly. Existing production routing is not changed by this documentation commit and must be separately inventoried before retirement.
