@@ -39,3 +39,5 @@ go test ./...
 ```
 
 A green Go test proves compatibility logic only. It does not prove live Blogger upload, Android playback or production deployment. Those require real provider/device acceptance through Main.
+
+GitHub Actions builds the legacy container locally for compatibility testing only. It does not publish a GHCR runtime image or deploy this repository as a Worker or media service.
