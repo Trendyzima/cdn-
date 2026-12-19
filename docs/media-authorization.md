@@ -1,6 +1,26 @@
 # CDN media authorization contract
 
-## Authority and active delivery path
+## Current six-repository authority (read this first)
+
+The current Testagram architecture assigns all member identity, authentication,
+session lifecycle, account authorization, media ownership and product visibility
+decisions to the Main Worker in `Trendyzima/blogger-and-GitHub-`.
+
+This repository is compatibility and delivery tooling only. It is not a
+production Testagram identity provider, account runtime, session authority,
+canonical media origin or independent authorization service. It must not
+authenticate members, issue or accept member sessions as a product identity
+authority, create/merge accounts, or become a Flutter/API destination.
+
+The detailed Go-CDN/Backend assertion flow below is retained as historical
+compatibility documentation for auditing old integrations. It is not an
+instruction to restore a competing Backend/Data Centre/CDN runtime or route
+current product traffic through those legacy endpoints. Current product
+clients use Main's documented public API and Main's media authorization rules.
+
+## Historical compatibility implementation
+
+
 
 Backend is the sole authority for identity, media ownership, visibility,
 moderation and viewer access. Data Centre owns durable storage operations.
@@ -118,4 +138,4 @@ user-info, query strings or paths.
 
 ## Identity independence of account access
 
-CDN is a byte-delivery organ, not an account, identity-verification or session authority. It must not request, inspect, cache, infer or require government ID, identity-evidence objects, identity-review status or identity-approval state to serve ordinary authorized media. Backend-issued viewer/media authorization remains the only product-access decision. Private identity-evidence objects are never CDN media and must not be exposed through public, signed-media or cache-fallback paths. A disabled/unavailable identity-evidence service must not affect ordinary account signup, email verification, login, session refresh or delivery of otherwise authorized media.
+CDN is a byte-delivery organ, not an account, identity-verification or session authority. It must not request, inspect, cache, infer or require government ID, identity-evidence objects, identity-review status or identity-approval state to serve ordinary authorized media. Main Worker-issued viewer/media authorization remains the only product-access decision; this compatibility repository does not own member identity or product access. Private identity-evidence objects are never CDN media and must not be exposed through public, signed-media or cache-fallback paths. A disabled/unavailable identity-evidence service must not affect ordinary account signup, email verification, login, session refresh or delivery of otherwise authorized media.
