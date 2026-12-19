@@ -9,3 +9,8 @@ This repository may contain parsers, URL validation, browser-delivery fixtures, 
 Do not rewrite Blogger video URLs, strip opaque Blogger player tokens, proxy video bytes, or cache token-bearing native player responses. Main owns authorization and visibility. Blogger owns the public media bytes. The browser connects directly to Blogger.
 
 Private attachments are not routed through public Blogger media. No public URL is an authorization mechanism. If a future private-media provider is proposed, it requires a separate explicit architecture approval and is outside this canonical public Blogger media pipeline.
+
+
+## Blogger onboarding boundary
+
+The CDN compatibility tooling is not involved in Testagram signup, Google OAuth, Blogger authorization, account discovery, inbox notifications or synchronization. Those operations remain exclusively in Main. This repository must not add an OAuth callback, token store, account database or Blogger API client.
