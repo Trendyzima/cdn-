@@ -1,6 +1,6 @@
 > **ARCHIVED LEGACY FIXTURE — NOT FOR TESTAGRAM PRODUCTION.**
 >
-> This file describes the retired InstaBox/Caddy/R2 media-gateway architecture. Do not deploy it, attach its routes to DNS, or provision its secrets. Current Testagram production uses GitHub Pages at `blueski.top`, Main's Worker at `api.blueski.top`, and member-owned Blogger media URLs. This directory remains only for compatibility regression tests.
+> This file describes the retired InstaBox/Caddy/R2 media-gateway architecture. Do not deploy it, attach its routes to DNS, or provision its secrets. Current Testagram website domains are `testagram.site` and `www.testagram.site`, served from the authoritative Main website repository. The central API contract and Main Worker own API routing; members' media remains on their own Blogger blogs. This directory remains only for compatibility regression tests.
 
 # Canonical Testagram Cloudflare edge gateway
 
