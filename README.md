@@ -8,16 +8,16 @@ Blogger is the canonical binary host for Testagram-authored public images and vi
 
 The browser connects directly to verified Blogger CDN URLs for byte-range video playback. Web uses HTML5 video; Android uses ExoPlayer. If Blogger exposes only its opaque `video.g?token=...` player URL, clients preserve it and use Blogger's own player. The Main Worker is control-plane only and never relays video bytes.
 
-## Eight-repository boundary
+## Nine-repository boundary
 
 1. Main — sole product/runtime and Blogger media lifecycle authority.
 2. Flutter — native client and playback; consumes Main's API.
 3. API — schemas/OpenAPI/SDK contracts only.
 4. Actions Rank — immutable source pins and CI only.
 5. Federation — ActivityPub protocol primitives; verified public Blogger references only.
-6. This repository — compatibility fixtures for Blogger-origin delivery only.\n7. `the-algorithm` — ranking research and offline evaluation only; no standalone runtime.\n8. `communitynotes` — notes/rating/scoring research; Main owns product records and authorization.\n\n`Trendyzima/Testagram-backend-` and `Trendyzima/Testagram-data-centre-` are excluded from the product architecture.
+6. This repository — compatibility fixtures for Blogger-origin delivery only.\n7. `the-algorithm` — ranking research and offline evaluation only; no standalone runtime.\n8. `communitynotes` — notes/rating/scoring research; Main owns product records and authorization.\n\n`Trendyzima/Testagram-backend-` is repository nine and a temporary migration source for the owner-reported Instabox workload; it is not a target runtime. `Trendyzima/Testagram-data-centre-` remains supporting/legacy pending reconciliation.
 
-## What this repository may validate
+7. `Trendyzima/the-algorithm` — ranking research/offline evaluation only.\n8. `Trendyzima/communitynotes` — community-note research/evaluation; Main owns records.\n9. `Trendyzima/Testagram-backend-` — existing backend migration source; not a target runtime.\n\n## What this repository may validate
 
 - Allowlisted direct Blogger CDN hostnames and HTTPS-only media references.
 - HTTP Range/206 behavior, seek semantics and content-type consistency.
