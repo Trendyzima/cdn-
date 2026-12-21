@@ -56,7 +56,7 @@ Blogger is the canonical binary host for Testagram-authored public images and vi
 
 The browser connects directly to verified Blogger CDN URLs for byte-range video playback. Web uses HTML5 video; Android uses ExoPlayer. If Blogger exposes only its opaque `video.g?token=...` player URL, clients preserve it and use Blogger's own player. The Main Worker is control-plane only and never relays video bytes.
 
-## Six-repository boundary
+## Historical six-repository baseline (superseded by the nine-repository architecture)
 
 1. Main — sole product/runtime and Blogger media lifecycle authority.
 2. Flutter — native client and playback; consumes Main's API.
