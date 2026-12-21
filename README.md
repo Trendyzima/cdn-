@@ -8,14 +8,14 @@ Blogger is the canonical binary host for Testagram-authored public images and vi
 
 The browser connects directly to verified Blogger CDN URLs for byte-range video playback. Web uses HTML5 video; Android uses ExoPlayer. If Blogger exposes only its opaque `video.g?token=...` player URL, clients preserve it and use Blogger's own player. The Main Worker is control-plane only and never relays video bytes.
 
-## Six-repository boundary
+## Eight-repository boundary
 
 1. Main — sole product/runtime and Blogger media lifecycle authority.
 2. Flutter — native client and playback; consumes Main's API.
 3. API — schemas/OpenAPI/SDK contracts only.
 4. Actions Rank — immutable source pins and CI only.
 5. Federation — ActivityPub protocol primitives; verified public Blogger references only.
-6. This repository — compatibility fixtures for Blogger-origin delivery only.
+6. This repository — compatibility fixtures for Blogger-origin delivery only.\n7. `the-algorithm` — ranking research and offline evaluation only; no standalone runtime.\n8. `communitynotes` — notes/rating/scoring research; Main owns product records and authorization.\n\n`Trendyzima/Testagram-backend-` and `Trendyzima/Testagram-data-centre-` are excluded from the product architecture.
 
 ## What this repository may validate
 
