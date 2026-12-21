@@ -1,4 +1,4 @@
-# Six-repository integration contract — CDN compatibility boundary
+# Eight-repository integration contract — CDN compatibility boundary
 
 **Status:** owner-directed architecture contract. This document is not deployment authorization.
 
@@ -12,6 +12,8 @@
 | `actions-rank` | Immutable repository pins and cross-repository CI; no runtime |
 | `federation` | ActivityPub protocol primitives and conformance tests; no production service |
 | `cdn-` | Blogger-origin compatibility specifications and tests only; no production data plane |
+| `the-algorithm` | Ranking research and deterministic offline components only; no standalone runtime |
+| `communitynotes` | Notes/rating/scoring research and offline evaluation; Main owns product records and authorization |
 
 ## Canonical request and storage path
 
@@ -31,9 +33,9 @@
 - The Worker and this repository must never relay video bytes or introduce a permanent cache/origin.
 - YouTube is not a Testagram upload destination, storage host, native player or fallback. Optional external links are outside the canonical Blogger media feed.
 
-## Explicit non-deployment boundary
+`Testagram-backend-` and `Testagram-data-centre-` are excluded from the eight-repository architecture and must not be production dependencies.\n\n## Explicit non-deployment boundary
 
-The existing Go edge/shield/HLS implementation and its R2/B2/MinIO/Instabox/P2P adapters are legacy/experimental code. They are not part of the six-repository Testagram request path. Do not deploy them, configure `media.testagram.site`, create origin buckets, attach Cloudflare routes, or provision production credentials from this repository.
+The existing Go edge/shield/HLS implementation and its R2/B2/MinIO/Instabox/P2P adapters are legacy/experimental code. They are not part of the eight-repository Testagram request path. Do not deploy them, configure `media.testagram.site`, create origin buckets, attach Cloudflare routes, or provision production credentials from this repository.
 
 ## Privacy
 
