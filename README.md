@@ -1,5 +1,12 @@
 # TESTAGRAM-CDN-COMPAT — media delivery compatibility
 
+## Purpose in the Testagram ecosystem
+
+The media-delivery compatibility and conformance toolkit: HTTP range behavior, MIME and metadata handling, cache semantics, origin compatibility and playback delivery checks across supported providers.
+
+**Boundary:** It is not the canonical media store or a public Testagram API. Member-owned Blogger media remains authoritative unless a separately approved durable copy is explicitly created.
+
+
 ## Testagram's current nine-repository architecture (owner-approved)
 
 This current contract supersedes older README references to six, seven or eight repositories and any conflicting historical deployment topology.
