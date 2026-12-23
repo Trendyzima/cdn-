@@ -1,3 +1,5 @@
+> **HISTORICAL / SUPERSEDED — NOT A STORAGE ORIGIN DEPLOYMENT CONTRACT.** Permanent R2/B2/MinIO/VPS replicas and a separate media origin are not part of the current production architecture. Blogger remains the canonical binary host; Main owns durable metadata. Follow [NINE_REPOSITORY_MEDIA_LIFECYCLE.md](NINE_REPOSITORY_MEDIA_LIFECYCLE.md).
+
 # Testagram canonical media origin contract
 
 ## Canonical origin
