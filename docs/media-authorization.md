@@ -1,3 +1,5 @@
+> **HISTORICAL / SUPERSEDED — NOT AN ACTIVE AUTHORIZATION CONTRACT.** This document describes the retired Go CDN/Data Centre media authorization topology. No private media delivery route or `media.testagram.site` origin is currently approved. Private/encrypted media must fail closed. Follow [NINE_REPOSITORY_MEDIA_LIFECYCLE.md](NINE_REPOSITORY_MEDIA_LIFECYCLE.md) for current ownership and delivery boundaries.
+
 # CDN media authorization contract
 
 ## Current six-repository authority (read this first)
