@@ -2,11 +2,12 @@
 
 # CDN media authorization contract
 
-## Current six-repository authority (read this first)
+## Historical six-repository authority (superseded)
 
-The current Testagram architecture assigns all member identity, authentication,
-session lifecycle, account authorization, media ownership and product visibility
-decisions to the Main Worker in `Trendyzima/blogger-and-GitHub-`.
+The following legacy authority description is retained only to explain the old
+Go CDN/Backend/Data Centre design. It is not the current Testagram architecture.
+Today, Main Worker/D1 in `Trendyzima/blogger-and-GitHub-` owns member identity,
+authentication, sessions, authorization, media ownership and product visibility.
 
 This repository is compatibility and delivery tooling only. It is not a
 production Testagram identity provider, account runtime, session authority,
