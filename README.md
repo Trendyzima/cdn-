@@ -7,7 +7,7 @@ The Blogger-origin media compatibility and conformance toolkit: HTTP range behav
 **Boundary:** It is not the canonical media store or a public Testagram API. Blogger is the canonical binary origin for member-published public media. This repository never stores, proxies, uploads, or re-hosts media bytes.
 
 
-## Testagram's current nine-repository architecture (owner-approved)
+## Testagram's current ten-node fusion mesh (nine core repositories plus one supporting Data Centre node)
 
 This current contract supersedes older README references to six, seven or eight repositories and any conflicting historical deployment topology.
 
@@ -67,7 +67,7 @@ Blogger is the canonical binary host for Testagram-authored public images and vi
 
 The browser connects directly to verified Blogger CDN URLs for byte-range video playback. Web uses HTML5 video; Android uses ExoPlayer. If Blogger exposes only its opaque `video.g?token=...` player URL, clients preserve it and use Blogger's own player. The Main Worker is control-plane only and never relays video bytes.
 
-## Historical six-repository baseline (superseded by the nine-repository architecture)
+## Historical six-repository baseline (superseded by the ten-node fusion mesh)
 
 1. Main — sole product/runtime and Blogger media lifecycle authority.
 2. Flutter — native client and playback; consumes Main's API.
