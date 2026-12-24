@@ -11,6 +11,8 @@ The Blogger-origin media compatibility and conformance toolkit: HTTP range behav
 
 This current contract supersedes older README references to six, seven or eight repositories and any conflicting historical deployment topology.
 
+**Current media contract:** [Nine-repository media lifecycle and CDN compatibility](docs/NINE_REPOSITORY_MEDIA_LIFECYCLE.md).
+
 | Repository | Responsibility | Runtime boundary |
 |---|---|---|
 | blogger-and-GitHub- | Main webapp, sole production API, identity, authorization, D1 video catalogue, feeds, Blogger integration and releases | Sole product runtime |

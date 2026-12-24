@@ -1,3 +1,5 @@
+> **HISTORICAL / SUPERSEDED — NOT A PRODUCTION ACCEPTANCE PLAN.** The Go CDN, durable VPS/R2/B2 replicas and Data Centre storage topology described here are retired/experimental. Do not provision or connect them to Testagram production. Follow [NINE_REPOSITORY_MEDIA_LIFECYCLE.md](NINE_REPOSITORY_MEDIA_LIFECYCLE.md).
+
 # Hybrid storage origin acceptance: InstaBox, R2 and B2
 
 The Testagram Go CDN is the only public media byte-delivery service. Cloudflare DNS points the media hostname to Go CDN ingress. Cloudflare R2 and Backblaze B2 are private object stores; neither is a public authorization bypass. VPS MinIO, R2 and B2 are durable replicas. CDN RAM/disk/shield caches are disposable and never count toward durability.

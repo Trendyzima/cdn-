@@ -1,3 +1,5 @@
+> **CURRENT BOUNDARY CLARIFICATION:** The legacy Go CDN and `media.testagram.site` route remain retired. The current CDN repository role is Blogger delivery compatibility and tests only; temporary VPS ingestion/staging is separately bounded and never becomes a public media origin. See [NINE_REPOSITORY_MEDIA_LIFECYCLE.md](NINE_REPOSITORY_MEDIA_LIFECYCLE.md).
+
 # Testagram media integration — Blogger canonical path
 
 ## Canonical data path
