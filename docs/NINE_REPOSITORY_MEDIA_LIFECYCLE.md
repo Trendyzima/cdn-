@@ -1,4 +1,4 @@
-# Nine-repository media lifecycle and CDN compatibility contract
+# Ten-repository media lifecycle and Blogger-origin compatibility contract
 
 **Status:** current owner-approved architecture contract. This document supersedes the older six-, seven- and eight-repository media/runtime documents in this repository. It is not authorization to deploy a CDN data plane.
 
@@ -14,7 +14,7 @@
 | `cdn-` | Blogger media-delivery compatibility specifications, tests and diagnostics; no production byte-serving data plane |
 | `the-algorithm` | Ranking research and deterministic/offline components; no standalone public ranker service |
 | `communitynotes` | Notes/scoring research and offline evaluation; Main owns product records and authorization |
-| `Testagram-backend-` | Supporting ninth repository for a tightly bounded, temporary Blogger video-feed ingestion/injection and staging worker; not a competing product backend |
+| `Testagram-backend-` | Supporting bounded metadata-ingestion repository for a tightly bounded, temporary Blogger video-feed ingestion/injection and staging worker; not a competing product backend |
 
 Main is the only durable platform/backend and authorization authority. Each member publishes through their own connected Blogger blog. Blogger remains the canonical owner and binary host for that member's published media.
 
@@ -74,3 +74,8 @@ Existing code and documents may remain for audit history, but they are not deplo
 Repository CI can verify local compatibility fixtures and the nine-repository boundary. System acceptance additionally requires real member-owned Blogger publication, Main ownership/visibility enforcement, web and Android playback, range/seek recovery, synchronization/deletion behavior, bounded staging TTL cleanup, graceful worker-unavailable behavior and production monitoring.
 
 A green CDN repository build alone does not establish production media acceptance.
+
+
+## Tenth integrated repository
+
+`Trendyzima/Testagram-data-centre-` is the tenth integrated supporting repository. It supplies historical source inventory and offline lifecycle, retention, deletion, recovery, privacy and resource-boundary conformance only. Its former B2/R2/MinIO media system is historical and is not a current product dependency. Main remains the sole runtime; Blogger stores creator media binaries; Cloudflare D1 stores metadata and verified references only.
