@@ -15,6 +15,7 @@
 | `the-algorithm` | Ranking research and deterministic/offline components; no standalone public ranker service |
 | `communitynotes` | Notes/scoring research and offline evaluation; Main owns product records and authorization |
 | `Testagram-backend-` | Optional bounded Blogger video-feed metadata ingestion/staging worker; no general backend or media-byte authority |
+| `Testagram-data-centre-` | Supporting lifecycle, retention, expiry, deletion, recovery, privacy and resource-boundary conformance only; no runtime or data-plane authority |
 
 Main is the only product runtime and authorization authority. Each member publishes through their own connected Blogger blog. Blogger remains the canonical owner and binary host for that member's published media.
 
