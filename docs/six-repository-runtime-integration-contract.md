@@ -1,4 +1,4 @@
-> **HISTORICAL / SUPERSEDED — NOT A PRODUCTION DEPLOYMENT CONTRACT.** This document describes an obsolete eight-repository topology. The current owner-approved architecture has nine repositories and a bounded temporary video-ingestion/staging role for `Testagram-backend-`. Follow [NINE_REPOSITORY_MEDIA_LIFECYCLE.md](NINE_REPOSITORY_MEDIA_LIFECYCLE.md) instead.
+> **HISTORICAL / SUPERSEDED — NOT A PRODUCTION DEPLOYMENT CONTRACT.** This document describes an obsolete eight-repository topology. The current owner-approved architecture has ten integrated repositories, including Data Centre as the supporting conformance organ and a bounded optional video-metadata staging role for `Testagram-backend-`. Follow [NINE_REPOSITORY_MEDIA_LIFECYCLE.md](NINE_REPOSITORY_MEDIA_LIFECYCLE.md) instead.
 
 # Eight-repository integration contract — CDN compatibility boundary
 

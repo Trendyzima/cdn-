@@ -14,9 +14,10 @@
 | `cdn-` | Blogger media-delivery compatibility specifications, tests and diagnostics; no production byte-serving data plane |
 | `the-algorithm` | Ranking research and deterministic/offline components; no standalone public ranker service |
 | `communitynotes` | Notes/scoring research and offline evaluation; Main owns product records and authorization |
-| `Testagram-backend-` | Supporting bounded metadata-ingestion repository for a tightly bounded, temporary Blogger video-feed ingestion/injection and staging worker; not a competing product backend |
+| `Testagram-backend-` | Optional bounded Blogger video-feed metadata ingestion/staging worker; no general backend or media-byte authority |
+| `Testagram-data-centre-` | Supporting lifecycle, retention, expiry, deletion, recovery, privacy and resource-boundary conformance only; no runtime or data-plane authority |
 
-Main is the only durable platform/backend and authorization authority. Each member publishes through their own connected Blogger blog. Blogger remains the canonical owner and binary host for that member's published media.
+Main is the only product runtime and authorization authority. Each member publishes through their own connected Blogger blog. Blogger remains the canonical owner and binary host for that member's published media.
 
 The current production domains are `blueski.top`, `www.blueski.top` and `api.blueski.top`. Do not restore `testagram.site`, `media.testagram.site` or an unapproved media hostname as a production origin.
 
@@ -32,7 +33,7 @@ The current production domains are `blueski.top`, `www.blueski.top` and `api.blu
 
 ## 3. Temporary video-feed ingestion and staging boundary
 
-The ninth repository, `Testagram-backend-`, may run an isolated worker on the existing VPS/Instabox infrastructure only for bounded video-feed discovery, ingestion/injection and staging.
+The Backend organ, `Trendyzima/Testagram-backend-`, may run an isolated optional VPS worker only for bounded Blogger video-feed metadata discovery and staging.
 
 - It is temporary support infrastructure, not the product backend, identity provider, social graph, ranking authority, permanent catalogue or media origin.
 - Only explicitly connected, eligible Blogger sources may be processed. The current worker's public Atom discovery scope remains bounded to supported public Blogger feeds; custom-domain Blogger synchronization remains on Main's normal path.
@@ -71,11 +72,11 @@ Existing code and documents may remain for audit history, but they are not deplo
 
 ## 7. Acceptance
 
-Repository CI can verify local compatibility fixtures and the nine-repository boundary. System acceptance additionally requires real member-owned Blogger publication, Main ownership/visibility enforcement, web and Android playback, range/seek recovery, synchronization/deletion behavior, bounded staging TTL cleanup, graceful worker-unavailable behavior and production monitoring.
+Repository CI can verify local compatibility fixtures and the ten-organ ownership boundary. System acceptance additionally requires real member-owned Blogger publication, Main ownership/visibility enforcement, web and Android playback, range/seek recovery, synchronization/deletion behavior, bounded staging TTL cleanup, graceful worker-unavailable behavior and production monitoring.
 
 A green CDN repository build alone does not establish production media acceptance.
 
 
 ## Tenth integrated repository
 
-`Trendyzima/Testagram-data-centre-` is the tenth integrated supporting repository. It supplies historical source inventory and offline lifecycle, retention, deletion, recovery, privacy and resource-boundary conformance only. Its former B2/R2/MinIO media system is historical and is not a current product dependency. Main remains the sole runtime; Blogger stores creator media binaries; Cloudflare D1 stores metadata and verified references only.
+`Trendyzima/Testagram-data-centre-` is the tenth integrated supporting conformance organ. It supplies lifecycle, retention, expiry, deletion, recovery, privacy and resource-boundary checks only; archived service experiments are inert audit material, not product dependencies. Its former B2/R2/MinIO media system is historical and is not a current product dependency. Main remains the sole runtime; Blogger stores creator media binaries; Cloudflare D1 stores metadata and verified references only.
