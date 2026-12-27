@@ -79,22 +79,22 @@ func TestFederatedAttachmentRetainsBloggerURLAndActorAttribution(t *testing.T) {
 			t.Errorf("actor URL with non-default or malformed port accepted: %q", actor)
 		}
 	}
-\tfor _, actor := range []string{
-\t\t"https://127.0.0.1/@alice",
-\t\t"https://[::1]/@alice",
-\t\t"https://localhost/@alice",
-\t\t"https://metadata.google.internal/@alice",
-\t\t"https://example.local/@alice",
-\t\t"https://example.test/@alice",
-\t\t"https://example.invalid/@alice",
-\t\t"https://example.onion/@alice",
-\t\t"https://example.com./@alice",
-\t\t"https://singlelabel/@alice",
-\t} {
-\t\tif _, err := ValidateFederatedBloggerAttachment(raw, actor); err == nil {
-\t\t\tt.Errorf("private, reserved or malformed actor host accepted: %q", actor)
-\t\t}
-\t}
+	for _, actor := range []string{
+		"https://127.0.0.1/@alice",
+		"https://[::1]/@alice",
+		"https://localhost/@alice",
+		"https://metadata.google.internal/@alice",
+		"https://example.local/@alice",
+		"https://example.test/@alice",
+		"https://example.invalid/@alice",
+		"https://example.onion/@alice",
+		"https://example.com./@alice",
+		"https://singlelabel/@alice",
+	} {
+		if _, err := ValidateFederatedBloggerAttachment(raw, actor); err == nil {
+			t.Errorf("private, reserved or malformed actor host accepted: %q", actor)
+		}
+	}
 	if _, err := ValidateFederatedBloggerAttachment(raw, "https://blueski.top:443/@alice"); err != nil {
 		t.Fatalf("explicit default HTTPS port should be accepted: %v", err)
 	}
