@@ -78,6 +78,23 @@ func TestStaticOnlyCachePolicy(t *testing.T) {
   for _, rel := range []string{"users/a/thumbnail.webp","videos/a/clip.mp4","audio/a/track.mp3","live/channel/index.m3u8","assets/logo.svg","assets/data.json"} {
    if isCacheableStaticAsset(rel) { t.Fatalf("media or non-static asset %s was marked cacheable", rel) }
   }
+  if !isAllowedStaticContentType("assets/app.js","text/javascript; charset=utf-8") { t.Fatal("valid JavaScript MIME was rejected") }
+  if isAllowedStaticContentType("assets/app.js","video/mp2t") { t.Fatal("video MIME was allowed under a JavaScript extension") }
+}
+
+func TestStaticAssetMimeCannotSmuggleMediaIntoCache(t *testing.T) {
+  origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+    w.Header().Set("X-Testagram-Visibility", "public")
+    w.Header().Set("Content-Type", "video/mp2t")
+    _, _ = w.Write([]byte("transport-stream-bytes"))
+  }))
+  defer origin.Close()
+  cfg := testConfig(t); cfg.OriginURLs = []string{origin.URL}
+  s := New(cfg)
+  rr := httptest.NewRecorder()
+  s.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/v1/public/app.js", nil))
+  if rr.Code != http.StatusGone { t.Fatalf("media MIME under static extension status=%d body=%s", rr.Code, rr.Body.String()) }
+  if _, err := s.cache.Get("public/app.js"); err == nil { t.Fatal("media bytes were written to the static asset cache") }
 }
 
 func TestLegacyMediaAliasesAreDisabled(t *testing.T) {
