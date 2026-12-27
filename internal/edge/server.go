@@ -244,53 +244,6 @@ func(s *Server)purge(w http.ResponseWriter,r *http.Request){if r.Method!=http.Me
 
 const maxPrivateMediaObjectBytes int64 = 1 << 30
 
-func(s *Server)fetchUpstreamWithViewerAuthorization(ctx context.Context,rel,viewerAuthorization,method,rangeHeader,ifRange,ifNoneMatch,ifModifiedSince string)(*http.Response,error){
- bases:=append([]string{},s.cfg.OriginURLs...)
- var lastErr error
- for _,baseURL:=range bases {
-  b,e:=url.Parse(baseURL);if e!=nil{lastErr=e;continue}
-  b.Path=path.Join(b.Path,"internal","cdn","v1",rel)
-  req,e:=http.NewRequestWithContext(ctx,method,b.String(),nil);if e!=nil{lastErr=e;continue}
-  req.Header.Set("X-Testagram-Edge",s.cfg.NodeID)
-  req.Header.Set("X-Testagram-Viewer-Authorization",viewerAuthorization)
-  req.Header.Set("X-Testagram-Origin-Auth",s.cfg.OriginAuthToken)
-  if rangeHeader!="" { req.Header.Set("Range",rangeHeader) }
-  if ifRange!="" { req.Header.Set("If-Range",ifRange) }
-  if ifNoneMatch!="" { req.Header.Set("If-None-Match",ifNoneMatch) }
-  if ifModifiedSince!="" { req.Header.Set("If-Modified-Since",ifModifiedSince) }
-  // Bound connection and response-header setup through the transport, but do not apply a whole-body timeout: large media streams may legitimately outlive OriginTimeout. The incoming request context still cancels the upstream stream when the viewer disconnects.
-  privateClient:=&http.Client{Transport:s.client.Transport,Timeout:0,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
-  resp,e:=privateClient.Do(req);if e!=nil{lastErr=e;continue}
-  if resp.StatusCode!=http.StatusOK && resp.StatusCode!=http.StatusPartialContent && resp.StatusCode!=http.StatusNotModified && resp.StatusCode!=http.StatusRequestedRangeNotSatisfiable {
-   status:=resp.StatusCode
-   resp.Body.Close()
-   if status<500 { return nil,&originResponseError{status:status} }
-   lastErr=fmt.Errorf("origin authorization returned %d",status);continue
-  }
-  if !strings.EqualFold(strings.TrimSpace(resp.Header.Get("X-Testagram-Visibility")),"private") {
-   resp.Body.Close()
-   return nil,&originResponseError{status:http.StatusForbidden}
-  }
-  if resp.StatusCode!=http.StatusNotModified {
-   objectSize:=int64(-1)
-   contentRange:=resp.Header.Get("Content-Range")
-   if contentRange!="" {
-    slash:=strings.LastIndex(contentRange,"/")
-    if slash<0 { resp.Body.Close();return nil,fmt.Errorf("origin returned malformed Content-Range") }
-    parsed,parseErr:=strconv.ParseInt(contentRange[slash+1:],10,64)
-    if parseErr!=nil||parsed<0 { resp.Body.Close();return nil,fmt.Errorf("origin returned malformed Content-Range size") }
-    objectSize=parsed
-   } else if resp.ContentLength>=0 {
-    objectSize=resp.ContentLength
-   }
-   if objectSize<0 { resp.Body.Close();return nil,fmt.Errorf("origin omitted a trustworthy media object size") }
-   if objectSize>maxPrivateMediaObjectBytes { resp.Body.Close();return nil,&originResponseError{status:http.StatusRequestEntityTooLarge} }
-  }
-  return resp,nil
- }
- if lastErr==nil{lastErr=fmt.Errorf("no trusted origin configured")}
- return nil,lastErr
-}
 func(s *Server)originBlocked(o string)bool{s.originsMu.Lock();defer s.originsMu.Unlock();return time.Now().Before(s.badUntil[o])}
 func(s *Server)blockOrigin(o string){s.originsMu.Lock();s.badUntil[o]=time.Now().Add(5*time.Second);s.originsMu.Unlock()}
 func(s *Server)clearOrigin(o string){s.originsMu.Lock();delete(s.badUntil,o);s.originsMu.Unlock()}
