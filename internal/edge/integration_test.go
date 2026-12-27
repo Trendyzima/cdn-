@@ -34,7 +34,7 @@ func TestStaleIfOriginFails(t *testing.T){
  defer origin.Close()
  cfg:=config.Config{CacheDir:t.TempDir(),MaxCacheBytes:1<<20,SegmentTTL:20*time.Millisecond,ManifestTTL:10*time.Millisecond,StaleIfError:time.Second,MaxSegmentBytes:1<<20,OriginURLs:[]string{origin.URL},OriginAuthToken:"test-origin-token",NodeID:"test",RateLimitPerMin:100000,RateLimitBurst:1000,OriginTimeout:time.Second,MaxIdleConns:100,MaxIdleConnsPerHost:100}
  s:=New(cfg)
- rr:=httptest.NewRecorder();s.Handler().ServeHTTP(rr,httptest.NewRequest("GET","/v1/live/a.ts",nil));if rr.Code!=200||rr.Body.String()!="stable-segment"{t.Fatalf("initial: %d %q",rr.Code,rr.Body.String())}
+ rr:=httptest.NewRecorder();s.Handler().ServeHTTP(rr,httptest.NewRequest("GET","/v1/public/app.js",nil));if rr.Code!=200||rr.Body.String()!="stable-segment"{t.Fatalf("initial: %d %q",rr.Code,rr.Body.String())}
  time.Sleep(30*time.Millisecond);fail.Store(true)
  rr=httptest.NewRecorder();s.Handler().ServeHTTP(rr,httptest.NewRequest("GET","/v1/live/a.ts",nil));if rr.Code!=http.StatusBadGateway||rr.Body.String()=="stable-segment"{t.Fatalf("origin outage must fail closed: %d %q",rr.Code,rr.Body.String())}
  if s.staleHits.Load()!=0{t.Fatalf("stale user media must never be served, got %d stale hits",s.staleHits.Load())}
