@@ -66,3 +66,16 @@ The ActivityPub actor URL validator now accepts only no explicit port or explici
 ## Static-only CDN runtime boundary (2026-12-27)
 
 The edge runtime is restricted to public static application assets (CSS, JavaScript modules, fonts and WASM). All member-media extensions and legacy media aliases return HTTP 410 with no-store before any origin request, cache lookup, cache write or byte proxying. Viewer-authorized media requests are also rejected at the CDN boundary. Blogger media must use the member's canonical Blogger provider URL; federated attachments must use their exact originating-instance URL. The CDN may validate conformance and measure compatibility, but it is not in either media delivery path. Existing generic cache code remains only for the static asset allowlist. TV streaming routes are a separate subsystem and are not a fallback for Blogger or Fediverse attachments.
+
+## Runtime conflict correction — static-only edge enforcement
+
+The previously identified public-cache/media-proxy conflict is now corrected in the branch implementation:
+
+- The /v1/ route only accepts an explicit static-asset extension allowlist: CSS, JS/MJS, WOFF/WOFF2, TTF/OTF and WASM.
+- The Main origin must explicitly classify the object as public and return a MIME type compatible with the static extension. Missing or media MIME types are rejected before the response body is read or cached.
+- All member-media extensions, video/audio/image paths and legacy media aliases return HTTP 410 with Cache-Control: no-store before origin access, cache lookup or cache write.
+- Viewer-authorized requests are not proxied by the CDN; the old viewer-media proxy function was removed.
+- Static assets retain request coalescing, bounded cache storage, origin visibility checks, conditional requests and fail-closed origin behavior.
+- Regression tests cover media 410/no-origin-hit, MIME smuggling rejection, static cache policy, coalescing and origin failure.
+
+This is code-level branch evidence, not a production deployment. The branch's Go test and capacity workflows must pass on the exact current head before merge. The archived Wrangler fixture and production routes remain untouched.
