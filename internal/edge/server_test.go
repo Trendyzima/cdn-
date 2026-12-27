@@ -71,9 +71,10 @@ func testConfig(t *testing.T)config.Config{
   OriginAuthToken:"test-origin-token",RateLimitPerMin:100000,RateLimitBurst:1000,OriginTimeout:time.Second,TVPrefetchTimeout:12*time.Second,
  }
 }
-func TestMediaCachePolicy(t *testing.T) {
-  for _, rel := range []string{"assets/app.css","assets/app.js","fonts/interface.woff2","runtime/app.wasm"} {
+func TestStaticOnlyCachePolicy(t *testing.T) {
+  for _, rel := range []string{"assets/app.css","assets/app.js","fonts/interface.woff2","fonts/interface.woff","runtime/app.wasm"} {
    if !isCacheableStaticAsset(rel) { t.Fatalf("static asset %s was not cacheable", rel) }
+   if got:=cacheControl(rel); !strings.Contains(got,"s-maxage=300") { t.Fatalf("static asset cache policy for %s: %s", rel, got) }
   }
   for _, rel := range []string{"users/a/thumbnail.webp","videos/a/clip.mp4","audio/a/track.mp3","live/channel/index.m3u8","assets/logo.svg","assets/data.json"} {
    if isCacheableStaticAsset(rel) { t.Fatalf("media or non-static asset %s was marked cacheable", rel) }
