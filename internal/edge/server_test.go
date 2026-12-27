@@ -1,7 +1,6 @@
 package edge
 
 import (
- "fmt"
  "encoding/json"
  "context"
  "sync/atomic"
