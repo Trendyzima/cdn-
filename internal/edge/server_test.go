@@ -334,7 +334,7 @@ func TestReadyRequiresMainOriginEvenWhenShieldExists(t *testing.T) {
  cfg:=testConfig(t);cfg.OriginURLs=nil;cfg.ShieldURLs=[]string{"https://shield.example"};cfg.OriginAuthToken="origin-secret"
  s:=New(cfg);rr:=httptest.NewRecorder()
  s.ready(rr,httptest.NewRequest(http.MethodGet,"/readyz",nil))
- if rr.Code!=http.StatusServiceUnavailable { t.Fatalf("ready accepted shield-only config for private media: %d",rr.Code) }
+ if rr.Code!=http.StatusServiceUnavailable { t.Fatalf("ready accepted shield-only config for static asset origin: %d",rr.Code) }
 }
 
 func TestPublicDeliveryAlwaysConsultsBackendVisibility(t *testing.T) {
@@ -351,7 +351,7 @@ func TestPublicDeliveryAlwaysConsultsBackendVisibility(t *testing.T) {
 	cfg.OriginURLs = []string{backend.URL}
 	s := New(cfg)
 	rr := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/v1/public/logo.webp", nil))
+	s.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/v1/public/logo.css", nil))
 	if rr.Code != http.StatusOK || rr.Body.String() != "backend-authoritative" {
 		t.Fatalf("public object did not come from Backend-classified origin: status=%d body=%q", rr.Code, rr.Body.String())
 	}
@@ -375,7 +375,7 @@ func TestPublicStaticAssetOriginOutageDoesNotServeStaleBytes(t *testing.T) {
  second:=httptest.NewRecorder()
  s.Handler().ServeHTTP(second,httptest.NewRequest(http.MethodGet,"/v1/public/user.css",nil))
  if second.Code!=http.StatusBadGateway { t.Fatalf("origin outage status=%d",second.Code) }
- if strings.Contains(second.Body.String(),"previously-public-bytes") { t.Fatal("stale user media was served while Backend origin was unavailable") }
+ if strings.Contains(second.Body.String(),"previously-public-bytes") { t.Fatal("stale static bytes were served while Main origin was unavailable") }
 }
 
 func TestPublicOriginRequestIsCancelledWhenViewerDisconnects(t *testing.T) {
