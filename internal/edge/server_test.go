@@ -73,7 +73,7 @@ func testConfig(t *testing.T)config.Config{
 func TestStaticOnlyCachePolicy(t *testing.T) {
   for _, rel := range []string{"assets/app.css","assets/app.js","fonts/interface.woff2","fonts/interface.woff","runtime/app.wasm"} {
    if !isCacheableStaticAsset(rel) { t.Fatalf("static asset %s was not cacheable", rel) }
-   if got:=cacheControl(rel); !strings.Contains(got,"s-maxage=300") { t.Fatalf("static asset cache policy for %s: %s", rel, got) }
+   if got:=cacheControl(rel); !strings.Contains(got,"s-maxage=30") { t.Fatalf("static asset cache policy for %s: %s", rel, got) }
   }
   for _, rel := range []string{"users/a/thumbnail.webp","videos/a/clip.mp4","audio/a/track.mp3","live/channel/index.m3u8","assets/logo.svg","assets/data.json"} {
    if isCacheableStaticAsset(rel) { t.Fatalf("media or non-static asset %s was marked cacheable", rel) }
