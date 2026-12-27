@@ -103,6 +103,14 @@ func ValidateFederatedBloggerAttachment(mediaURL, attributedTo string) (BloggerR
 		actor.Hostname() == "" || actor.User != nil || actor.Fragment != "" {
 		return BloggerReference{}, ErrInvalidURL
 	}
+	actorHost := strings.ToLower(actor.Hostname())
+	if actorHost == "" || strings.HasSuffix(actorHost, ".") || net.ParseIP(actorHost) != nil ||
+		actorHost == "localhost" || strings.HasSuffix(actorHost, ".localhost") ||
+		strings.HasSuffix(actorHost, ".local") || strings.HasSuffix(actorHost, ".internal") ||
+		strings.HasSuffix(actorHost, ".test") || strings.HasSuffix(actorHost, ".invalid") ||
+		strings.HasSuffix(actorHost, ".onion") || !strings.Contains(actorHost, ".") {
+		return BloggerReference{}, ErrInvalidURL
+	}
 	// Only the HTTPS default port is valid. A malformed or non-default
 	// explicit port must not be accepted as an actor origin.
 	if port := actor.Port(); port != "" && port != "443" {
