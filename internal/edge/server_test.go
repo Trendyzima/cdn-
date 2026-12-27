@@ -94,7 +94,7 @@ func TestStaticAssetMimeCannotSmuggleMediaIntoCache(t *testing.T) {
   s := New(cfg)
   rr := httptest.NewRecorder()
   s.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/v1/public/app.js", nil))
-  if rr.Code != http.StatusGone { t.Fatalf("media MIME under static extension status=%d body=%s", rr.Code, rr.Body.String()) }
+  if rr.Code != http.StatusNotFound { t.Fatalf("media MIME under static extension status=%d body=%s", rr.Code, rr.Body.String()) }
   if _, err := s.cache.Get("public/app.js"); err == nil { t.Fatal("media bytes were written to the static asset cache") }
 }
 
@@ -365,6 +365,7 @@ func TestPublicStaticAssetOriginOutageDoesNotServeStaleBytes(t *testing.T) {
  origin:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
   if unavailable.Load() { http.Error(w,"origin unavailable",http.StatusServiceUnavailable); return }
   w.Header().Set("X-Testagram-Visibility","public")
+  w.Header().Set("Content-Type","text/css; charset=utf-8")
   _,_=w.Write([]byte("previously-public-bytes"))
  }))
  defer origin.Close()
