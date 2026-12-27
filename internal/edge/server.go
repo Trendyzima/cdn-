@@ -126,65 +126,30 @@ func(s *Server)mediaURL(w http.ResponseWriter,r *http.Request){
 }
 
 func(s *Server)mediaAlias(w http.ResponseWriter,r *http.Request){
-  // Backward-compatible public media URLs. Older Testagram rows use
-  // https://media.testagram.site/users/... while the native CDN contract is
-  // /v1/users/.... Keep one cache key and one origin contract so old posts do
-  // not need a database rewrite before they can render.
-  rr:=r.Clone(r.Context())
-  if strings.HasPrefix(rr.URL.Path,"/media/"){ rr.URL.Path=strings.TrimPrefix(rr.URL.Path,"/media/") }
-  rr.URL.Path="/v1/"+strings.TrimPrefix(rr.URL.Path,"/")
-  s.asset(w,rr)
+  w.Header().Set("Cache-Control","no-store")
+  w.Header().Set("CDN-Cache-Control","no-store")
+  w.Header().Set("X-Content-Type-Options","nosniff")
+  http.Error(w,"media bytes are served from the canonical Blogger or remote-instance origin; CDN media delivery is disabled",http.StatusGone)
 }
 
 func(s *Server)asset(w http.ResponseWriter,r *http.Request){
  if r.Method!=http.MethodGet&&r.Method!=http.MethodHead{http.Error(w,"method not allowed",405);return}
  rel,ok:=cleanAssetPath(r.URL.Path);if !ok{s.rejected.Add(1);http.Error(w,"invalid path",400);return}
+  if !isCacheableStaticAsset(rel) {
+   w.Header().Set("Cache-Control","no-store")
+   w.Header().Set("CDN-Cache-Control","no-store")
+   w.Header().Set("X-Content-Type-Options","nosniff")
+   http.Error(w,"media and non-static assets must be fetched from their canonical origin",http.StatusGone)
+   return
+  }
+  if len(r.Header.Values("Authorization"))>0 {
+   w.Header().Set("Cache-Control","no-store")
+   http.Error(w,"viewer-authorized media is not proxied by the CDN",http.StatusGone)
+   return
+  }
  if _,present:=r.URL.Query()["token"]; present {
   s.rejected.Add(1)
   http.Error(w,"playback tokens are not supported; send viewer Authorization",http.StatusBadRequest)
-  return
- }
- authorizationValues:=r.Header.Values("Authorization")
- if len(authorizationValues)>1 { http.Error(w,"ambiguous viewer authorization header",http.StatusBadRequest); return }
- viewerAuthorization:=""
- if len(authorizationValues)==1 {
-  viewerAuthorization=authorizationValues[0]
-  if viewerAuthorization=="" || viewerAuthorization!=strings.TrimSpace(viewerAuthorization) || len(viewerAuthorization)>8192 || strings.ContainsAny(viewerAuthorization,"\r\n") { http.Error(w,"invalid viewer authorization header",http.StatusBadRequest); return }
- }
- if viewerAuthorization!="" {
-  if strings.TrimSpace(s.cfg.OriginAuthToken)=="" {
-   http.Error(w,"trusted origin authentication is not configured",http.StatusServiceUnavailable)
-   return
-  }
-  resp,err:=s.fetchUpstreamWithViewerAuthorization(r.Context(),rel,viewerAuthorization,r.Method,r.Header.Get("Range"),r.Header.Get("If-Range"),r.Header.Get("If-None-Match"),r.Header.Get("If-Modified-Since"))
-  if err!=nil {
-   status:=http.StatusBadGateway
-   var responseErr *originResponseError
-   if errors.As(err,&responseErr) {
-    switch responseErr.status {
-    case http.StatusUnauthorized: status=http.StatusUnauthorized
-    case http.StatusForbidden: status=http.StatusForbidden
-    case http.StatusNotFound,http.StatusGone: status=http.StatusNotFound
-    case http.StatusRequestedRangeNotSatisfiable: status=http.StatusRequestedRangeNotSatisfiable
-    case http.StatusRequestEntityTooLarge: status=http.StatusRequestEntityTooLarge
-    }
-   }
-   http.Error(w,"media authorization or origin unavailable",status); return
-  }
-  defer resp.Body.Close()
-  for _,name:=range []string{"Content-Type","Content-Length","Content-Range","Accept-Ranges","ETag","Last-Modified"} {
-   if value:=resp.Header.Get(name);value!="" { w.Header().Set(name,value) }
-  }
-  w.Header().Set("Cache-Control","private, no-store")
-  w.Header().Set("CDN-Cache-Control","no-store")
-  w.Header().Set("Vary","Authorization, Range, If-Range, If-None-Match, If-Modified-Since")
-  w.Header().Set("X-Cache","BYPASS")
-  w.Header().Set("Cache-Status","testagram; fwd=bypass")
-  if isLiveMedia(rel) { w.Header().Set("X-Accel-Buffering","no") }
-  w.WriteHeader(resp.StatusCode)
-  if r.Method!=http.MethodHead && resp.StatusCode!=http.StatusNotModified {
-   if n,copyErr:=io.Copy(w,resp.Body);copyErr!=nil { log.Printf("private media stream interrupted after %d bytes for %s: %v",n,rel,copyErr) } else { s.served.Add(uint64(n)) }
-  }
   return
  }
  if ok, status := validateRangeHeader(r.Header.Get("Range"), s.cfg.MaxSegmentBytes); !ok {
@@ -376,6 +341,15 @@ func validateRangeHeader(v string,max int64)(bool,int){
  if end-start+1>max{return false,http.StatusRequestedRangeNotSatisfiable}
  return true,http.StatusOK
 }
+func isCacheableStaticAsset(rel string) bool {
+ switch strings.ToLower(path.Ext(rel)) {
+ case ".css", ".js", ".mjs", ".woff", ".woff2", ".ttf", ".otf", ".wasm":
+  return true
+ default:
+  return false
+ }
+}
+
 func setType(w http.ResponseWriter,rel string){
  l:=strings.ToLower(rel)
  switch{
@@ -394,6 +368,13 @@ func setType(w http.ResponseWriter,rel string){
  case strings.HasSuffix(l,".webp"):w.Header().Set("Content-Type","image/webp")
  case strings.HasSuffix(l,".avif"):w.Header().Set("Content-Type","image/avif")
  case strings.HasSuffix(l,".gif"):w.Header().Set("Content-Type","image/gif")
+ case strings.HasSuffix(l,".css"):w.Header().Set("Content-Type","text/css; charset=utf-8")
+ case strings.HasSuffix(l,".js")||strings.HasSuffix(l,".mjs"):w.Header().Set("Content-Type","text/javascript; charset=utf-8")
+ case strings.HasSuffix(l,".woff2"):w.Header().Set("Content-Type","font/woff2")
+ case strings.HasSuffix(l,".woff"):w.Header().Set("Content-Type","font/woff")
+ case strings.HasSuffix(l,".ttf"):w.Header().Set("Content-Type","font/ttf")
+ case strings.HasSuffix(l,".otf"):w.Header().Set("Content-Type","font/otf")
+ case strings.HasSuffix(l,".wasm"):w.Header().Set("Content-Type","application/wasm")
  case strings.HasSuffix(l,".svg"):w.Header().Set("Content-Type","image/svg+xml")
  default:w.Header().Set("Content-Type","application/octet-stream")
  }
