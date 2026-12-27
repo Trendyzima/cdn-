@@ -149,7 +149,8 @@ func(s *Server)asset(w http.ResponseWriter,r *http.Request){
   }
  if _,present:=r.URL.Query()["token"]; present {
   s.rejected.Add(1)
-  http.Error(w,"playback tokens are not supported; send viewer Authorization",http.StatusBadRequest)
+  w.Header().Set("Cache-Control","no-store")
+   http.Error(w,"playback tokens and viewer authorization are not supported for static CDN assets",http.StatusBadRequest)
   return
  }
  if ok, status := validateRangeHeader(r.Header.Get("Range"), s.cfg.MaxSegmentBytes); !ok {
@@ -172,7 +173,7 @@ func(s *Server)asset(w http.ResponseWriter,r *http.Request){
    status:=responseErr.status
    if status==http.StatusGone { status=http.StatusNotFound }
    if status!=http.StatusUnauthorized && status!=http.StatusForbidden && status!=http.StatusNotFound && status!=http.StatusRequestEntityTooLarge && status!=http.StatusRequestedRangeNotSatisfiable { status=http.StatusBadGateway }
-   http.Error(w,"upstream rejected media request",status)
+   http.Error(w,"upstream rejected static asset request",status)
    return
   }
   http.Error(w,"upstream unavailable",502);return
