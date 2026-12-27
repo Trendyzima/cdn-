@@ -296,7 +296,7 @@ func validateRangeHeader(v string,max int64)(bool,int){
 }
 func isAllowedStaticContentType(rel, raw string) bool {
  contentType:=strings.ToLower(strings.TrimSpace(strings.SplitN(raw,";",2)[0]))
- if contentType=="" { return true }
+ if contentType=="" { return false }
  switch strings.ToLower(path.Ext(rel)) {
  case ".css": return contentType=="text/css"
  case ".js", ".mjs": return contentType=="text/javascript" || contentType=="application/javascript"
