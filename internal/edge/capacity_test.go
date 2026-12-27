@@ -21,7 +21,7 @@ func TestCapacity1MLogicalViewers(t *testing.T) {
  origin:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   originCalls.Add(1)
   w.Header().Set("X-Testagram-Visibility","public")
-  w.Header().Set("Content-Type","video/mp2t")
+  w.Header().Set("Content-Type","text/javascript; charset=utf-8")
   _,_=w.Write(make([]byte,1024))
  }))
  defer origin.Close()
@@ -47,7 +47,7 @@ func TestCapacity1MLogicalViewers(t *testing.T) {
    defer wg.Done()
    for range jobs{
     rr:=httptest.NewRecorder()
-    h.ServeHTTP(rr,httptest.NewRequest(http.MethodGet,"/v1/live/capacity.ts",nil))
+    h.ServeHTTP(rr,httptest.NewRequest(http.MethodGet,"/v1/public/capacity.js",nil))
     if rr.Code==http.StatusOK&&rr.Body.Len()==1024{ok.Add(1)}else{if failures.Add(1)==1{firstFailure.Store(int64(rr.Code))}}
    }
   }()
