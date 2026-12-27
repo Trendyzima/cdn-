@@ -271,7 +271,7 @@ func cleanAssetPath(p string)(string,bool){
  rel:=strings.TrimPrefix(c,"/")
  root:=strings.SplitN(rel,"/",2)[0]
  switch root {
- case "users","profiles","uploads","avatars","covers","photos","videos","media","live","tv","public":
+ case "assets","static","fonts","runtime","users","profiles","uploads","avatars","covers","photos","videos","audio","images","attachments","files","media","live","tv","public":
  default: return "",false
  }
  return rel,true
