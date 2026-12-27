@@ -28,3 +28,8 @@ This is deliberately a narrow allowlist. If Blogger changes its documented media
 6. Revocation/deletion/visibility changes are enforced by Main before future feed/federation publication; cached metadata never overrides authorization.
 
 Local checks: `go test ./...`. These unit tests do not substitute for live Blogger provider playback or Mastodon/Misskey interoperability tests.
+
+
+## Static-only CDN runtime boundary (2026-12-27)
+
+The edge runtime is restricted to public static application assets (CSS, JavaScript modules, fonts and WASM). All member-media extensions and legacy media aliases return HTTP 410 with no-store before any origin request, cache lookup, cache write or byte proxying. Viewer-authorized media requests are also rejected at the CDN boundary. Blogger media must use the member's canonical Blogger provider URL; federated attachments must use their exact originating-instance URL. The CDN may validate conformance and measure compatibility, but it is not in either media delivery path. Existing generic cache code remains only for the static asset allowlist. TV streaming routes are a separate subsystem and are not a fallback for Blogger or Fediverse attachments.
