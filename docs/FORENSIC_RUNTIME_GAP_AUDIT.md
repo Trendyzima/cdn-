@@ -61,3 +61,8 @@ The ActivityPub actor URL validator now accepts only no explicit port or explici
 5. For webhooks, capture a signed sender request, verify signature/timestamp/body digest at each receiver, persist an idempotency receipt keyed by event ID plus payload digest, then demonstrate retry, duplicate replay, DLQ recovery and ten durable acknowledgments.
 6. Run measured concurrent playback tests with cold/warm conditions, origin failure, viewer disconnects and cache isolation. Report p50/p95/p99 time-to-first-byte, seek latency, upstream bytes, cache writes (must be zero for Blogger media), errors and resource use.
 7. Re-run CI on the exact PR head, inspect all jobs/artifacts, and only then consider a staged deployment. CI success alone is not production deployment or live provider acceptance.
+
+
+## Static-only CDN runtime boundary (2026-12-27)
+
+The edge runtime is restricted to public static application assets (CSS, JavaScript modules, fonts and WASM). All member-media extensions and legacy media aliases return HTTP 410 with no-store before any origin request, cache lookup, cache write or byte proxying. Viewer-authorized media requests are also rejected at the CDN boundary. Blogger media must use the member's canonical Blogger provider URL; federated attachments must use their exact originating-instance URL. The CDN may validate conformance and measure compatibility, but it is not in either media delivery path. Existing generic cache code remains only for the static asset allowlist. TV streaming routes are a separate subsystem and are not a fallback for Blogger or Fediverse attachments.
