@@ -297,6 +297,7 @@ func TestPublicAuthorizationDenialDoesNotServeStaleCache(t *testing.T) {
  origin:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
   if denied.Load() { http.Error(w,"visibility revoked",http.StatusForbidden); return }
   w.Header().Set("X-Testagram-Visibility","public")
+   w.Header().Set("Content-Type","text/css; charset=utf-8")
   _,_=w.Write([]byte("previously-public-bytes"))
  }))
  defer origin.Close()
