@@ -172,7 +172,7 @@ func(s *Server)asset(w http.ResponseWriter,r *http.Request){
    s.cache.Delete(rel)
    status:=responseErr.status
    if status==http.StatusGone { status=http.StatusNotFound }
-   if status!=http.StatusUnauthorized && status!=http.StatusForbidden && status!=http.StatusNotFound && status!=http.StatusRequestEntityTooLarge && status!=http.StatusRequestedRangeNotSatisfiable { status=http.StatusBadGateway }
+   if status!=http.StatusUnauthorized && status!=http.StatusForbidden && status!=http.StatusNotFound && status!=http.StatusRequestEntityTooLarge && status!=http.StatusRequestedRangeNotSatisfiable && status!=http.StatusGone { status=http.StatusBadGateway }
    http.Error(w,"upstream rejected static asset request",status)
    return
   }
