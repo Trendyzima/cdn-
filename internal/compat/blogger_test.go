@@ -70,4 +70,16 @@ func TestFederatedAttachmentRetainsBloggerURLAndActorAttribution(t *testing.T) {
 	if _, err := ValidateFederatedBloggerAttachment(raw, "https://user@blueski.top/@alice"); err == nil {
 		t.Fatal("actor URL with credentials accepted")
 	}
+	for _, actor := range []string{
+		"https://blueski.top:8443/@alice",
+		"https://blueski.top:80/@alice",
+		"https://blueski.top:abc/@alice",
+	} {
+		if _, err := ValidateFederatedBloggerAttachment(raw, actor); err == nil {
+			t.Errorf("actor URL with non-default or malformed port accepted: %q", actor)
+		}
+	}
+	if _, err := ValidateFederatedBloggerAttachment(raw, "https://blueski.top:443/@alice"); err != nil {
+		t.Fatalf("explicit default HTTPS port should be accepted: %v", err)
+	}
 }
