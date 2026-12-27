@@ -231,7 +231,8 @@ func(s *Server)fetchUpstream(ctx context.Context,rel string)([]byte,error){
    resp.Body.Close()
    return nil,&originResponseError{status:http.StatusForbidden}
   }
-  data,e:=io.ReadAll(io.LimitReader(resp.Body,s.cfg.MaxSegmentBytes+1));resp.Body.Close()
+  if !isAllowedStaticContentType(rel,resp.Header.Get("Content-Type")) { resp.Body.Close(); return nil,&originResponseError{status:http.StatusGone} }
+   data,e:=io.ReadAll(io.LimitReader(resp.Body,s.cfg.MaxSegmentBytes+1));resp.Body.Close()
   if e!=nil{s.blockOrigin(baseURL);lastErr=e;continue}
   if int64(len(data))>s.cfg.MaxSegmentBytes{s.blockOrigin(baseURL);lastErr=fmt.Errorf("object exceeds max size");continue}
   s.clearOrigin(baseURL);return data,nil
@@ -242,8 +243,6 @@ func(s *Server)fetchUpstream(ctx context.Context,rel string)([]byte,error){
 
 func(s *Server)purge(w http.ResponseWriter,r *http.Request){if r.Method!=http.MethodPost&&r.Method!=http.MethodDelete{http.Error(w,"method not allowed",405);return};if s.cfg.PurgeToken==""||!hmac.Equal([]byte(r.Header.Get("Authorization")),[]byte("Bearer "+s.cfg.PurgeToken)){http.Error(w,"unauthorized",401);return};key:=strings.TrimSpace(r.URL.Query().Get("path"));if key==""{s.cache.Clear();w.WriteHeader(204);return};rel,ok:=cleanAssetPath("/v1/"+key);if !ok{http.Error(w,"invalid path",400);return};if !s.cache.Delete(rel){w.WriteHeader(404);return};w.WriteHeader(204)}
 
-
-const maxPrivateMediaObjectBytes int64 = 1 << 30
 
 func(s *Server)originBlocked(o string)bool{s.originsMu.Lock();defer s.originsMu.Unlock();return time.Now().Before(s.badUntil[o])}
 func(s *Server)blockOrigin(o string){s.originsMu.Lock();s.badUntil[o]=time.Now().Add(5*time.Second);s.originsMu.Unlock()}
@@ -295,6 +294,21 @@ func validateRangeHeader(v string,max int64)(bool,int){
  if end-start+1>max{return false,http.StatusRequestedRangeNotSatisfiable}
  return true,http.StatusOK
 }
+func isAllowedStaticContentType(rel, raw string) bool {
+ contentType:=strings.ToLower(strings.TrimSpace(strings.SplitN(raw,";",2)[0]))
+ if contentType=="" { return true }
+ switch strings.ToLower(path.Ext(rel)) {
+ case ".css": return contentType=="text/css"
+ case ".js", ".mjs": return contentType=="text/javascript" || contentType=="application/javascript"
+ case ".woff2": return contentType=="font/woff2" || contentType=="application/font-woff2"
+ case ".woff": return contentType=="font/woff" || contentType=="application/font-woff"
+ case ".ttf": return contentType=="font/ttf" || contentType=="application/x-font-ttf"
+ case ".otf": return contentType=="font/otf" || contentType=="application/x-font-opentype"
+ case ".wasm": return contentType=="application/wasm"
+ default: return false
+ }
+}
+
 func isCacheableStaticAsset(rel string) bool {
  switch strings.ToLower(path.Ext(rel)) {
  case ".css", ".js", ".mjs", ".woff", ".woff2", ".ttf", ".otf", ".wasm":
