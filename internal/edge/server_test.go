@@ -80,6 +80,7 @@ func TestStaticOnlyCachePolicy(t *testing.T) {
   }
   if !isAllowedStaticContentType("assets/app.js","text/javascript; charset=utf-8") { t.Fatal("valid JavaScript MIME was rejected") }
   if isAllowedStaticContentType("assets/app.js","video/mp2t") { t.Fatal("video MIME was allowed under a JavaScript extension") }
+  if isAllowedStaticContentType("assets/app.js","") { t.Fatal("missing MIME was allowed for a static asset") }
 }
 
 func TestStaticAssetMimeCannotSmuggleMediaIntoCache(t *testing.T) {
