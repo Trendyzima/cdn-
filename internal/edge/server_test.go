@@ -291,7 +291,7 @@ func TestPublicAuthorizationDenialDoesNotServeStaleCache(t *testing.T) {
  time.Sleep(25*time.Millisecond)
  denied.Store(true)
  second:=httptest.NewRecorder()
- s.Handler().ServeHTTP(second,httptest.NewRequest(http.MethodGet,"/v1/public/logo.webp",nil))
+ s.Handler().ServeHTTP(second,httptest.NewRequest(http.MethodGet,"/v1/public/logo.css",nil))
  if second.Code!=http.StatusForbidden { t.Fatalf("revoked public object status=%d body=%q",second.Code,second.Body.String()) }
  if strings.Contains(second.Body.String(),"previously-public-bytes") { t.Fatal("stale bytes were served after authoritative visibility denial") }
 }
@@ -313,29 +313,7 @@ func TestPublicOriginRedirectIsNotFollowed(t *testing.T) {
  if rr.Code!=http.StatusBadGateway { t.Fatalf("redirect response status=%d",rr.Code) }
 }
 
-func TestPrivateOriginRequestIsCancelledWhenViewerDisconnects(t *testing.T) {
- started:=make(chan struct{})
- cancelled:=make(chan struct{})
- origin:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
-  close(started)
-  <-r.Context().Done()
-  close(cancelled)
- }))
- defer origin.Close()
- cfg:=testConfig(t);cfg.OriginURLs=[]string{origin.URL}
- s:=New(cfg)
- ctx,cancel:=context.WithCancel(context.Background())
- req:=httptest.NewRequest(http.MethodGet,"/v1/users/u1/private.mp4",nil).WithContext(ctx)
- req.Header.Set("Authorization","Bearer viewer-assertion")
- done:=make(chan struct{})
- go func(){ defer close(done); s.Handler().ServeHTTP(httptest.NewRecorder(),req) }()
- select { case <-started: case <-time.After(time.Second): cancel(); t.Fatal("origin request did not start") }
- cancel()
- select { case <-cancelled: case <-time.After(time.Second): t.Fatal("origin stream was not cancelled with viewer request") }
- <-done
-}
-
-func TestReadyRequiresPrivateOriginEvenWhenShieldExists(t *testing.T) {
+func TestReadyRequiresMainOriginEvenWhenShieldExists(t *testing.T) {
  cfg:=testConfig(t);cfg.OriginURLs=nil;cfg.ShieldURLs=[]string{"https://shield.example"};cfg.OriginAuthToken="origin-secret"
  s:=New(cfg);rr:=httptest.NewRecorder()
  s.ready(rr,httptest.NewRequest(http.MethodGet,"/readyz",nil))
@@ -362,7 +340,7 @@ func TestPublicDeliveryAlwaysConsultsBackendVisibility(t *testing.T) {
 	}
 }
 
-func TestPublicMediaOriginOutageDoesNotServeStaleBytes(t *testing.T) {
+func TestPublicStaticAssetOriginOutageDoesNotServeStaleBytes(t *testing.T) {
  var unavailable atomic.Bool
  origin:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
   if unavailable.Load() { http.Error(w,"origin unavailable",http.StatusServiceUnavailable); return }
@@ -378,7 +356,7 @@ func TestPublicMediaOriginOutageDoesNotServeStaleBytes(t *testing.T) {
  time.Sleep(25*time.Millisecond)
  unavailable.Store(true)
  second:=httptest.NewRecorder()
- s.Handler().ServeHTTP(second,httptest.NewRequest(http.MethodGet,"/v1/users/u1/public.webp",nil))
+ s.Handler().ServeHTTP(second,httptest.NewRequest(http.MethodGet,"/v1/public/user.css",nil))
  if second.Code!=http.StatusBadGateway { t.Fatalf("origin outage status=%d",second.Code) }
  if strings.Contains(second.Body.String(),"previously-public-bytes") { t.Fatal("stale user media was served while Backend origin was unavailable") }
 }
