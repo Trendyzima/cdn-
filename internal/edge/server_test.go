@@ -208,7 +208,7 @@ func TestReadyRequiresOriginServiceCredential(t *testing.T) {
 
 func TestPublicCacheRequiresExplicitOriginVisibility(t *testing.T) {
  for _,visibility:=range []string{"","private","public"} {
-  origin:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){if visibility!=""{w.Header().Set("X-Testagram-Visibility",visibility)};w.Write([]byte("asset"))}))
+  origin:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){if visibility!=""{w.Header().Set("X-Testagram-Visibility",visibility)};w.Header().Set("Content-Type","text/css; charset=utf-8");w.Write([]byte("asset"))}))
   cfg:=testConfig(t);cfg.OriginURLs=[]string{origin.URL};s:=New(cfg);rr:=httptest.NewRecorder()
   s.Handler().ServeHTTP(rr,httptest.NewRequest("GET","/v1/public/a.css",nil));origin.Close()
   if visibility=="public"{if rr.Code!=http.StatusOK{t.Fatalf("public object rejected: %d",rr.Code)}}else if rr.Code==http.StatusOK{t.Fatalf("origin visibility %q incorrectly served as public",visibility)}
@@ -343,6 +343,7 @@ func TestPublicDeliveryAlwaysConsultsBackendVisibility(t *testing.T) {
 			t.Errorf("unexpected Backend origin path: %s", r.URL.Path)
 		}
 		w.Header().Set("X-Testagram-Visibility", "public")
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		_, _ = w.Write([]byte("backend-authoritative"))
 	}))
 	defer backend.Close()
