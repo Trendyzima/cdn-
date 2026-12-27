@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net"
 	"net/url"
-	"strconv"
 	"strings"
 )
 
@@ -104,7 +103,9 @@ func ValidateFederatedBloggerAttachment(mediaURL, attributedTo string) (BloggerR
 		actor.Hostname() == "" || actor.User != nil || actor.Fragment != "" {
 		return BloggerReference{}, ErrInvalidURL
 	}
-	if p, err := strconv.Atoi(actor.Port()); err == nil && p != 443 {
+	// Only the HTTPS default port is valid. A malformed or non-default
+	// explicit port must not be accepted as an actor origin.
+	if port := actor.Port(); port != "" && port != "443" {
 		return BloggerReference{}, ErrInvalidURL
 	}
 	return ref, nil
